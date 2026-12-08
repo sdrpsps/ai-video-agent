@@ -1,24 +1,21 @@
-from typing import Literal
-
 from pydantic import BaseModel, Field, field_validator, model_validator
+from typing import Literal
 
 
 class CourseReview(BaseModel):
-    summary:str = Field(description="课程项目概括")
-    keyword:str = Field(description="统计的关键词")
-    keyword_count:int = Field(ge=0, description="关键词出现次数")
+    summary: str = Field(description="课程项目概括")
+    keyword: str = Field(description="统计的关键词")
+    keyword_count: int = Field(ge=0, description="关键词出现次数")
+
 
 class VideoRequest(BaseModel):
     """进入视频工作流前，用户必须提供最小输入。"""
-    script: str = Field(
-        min_length=1, 
-        max_length=20_000,
-        description="视频脚本内容"
-    )
+
+    script: str = Field(min_length=1, max_length=20_000, description="视频脚本内容")
 
     design_source: Literal["default", "custom"] = Field(
         default="default",
-        description="视频设计来源，'default'表示使用默认设计，'custom'表示使用自定义设计"
+        description="视频设计来源，'default'表示使用默认设计，'custom'表示使用自定义设计",
     )
 
     @field_validator("script")
@@ -30,44 +27,32 @@ class VideoRequest(BaseModel):
             raise ValueError("口播稿不能只有空白字符")
         return value
 
+
 class VideoScene(BaseModel):
-    scene_id:str = Field(
-        pattern=r"^scene-\d{2}$",
-        description="从scene-01开始编号。"
-    )
+    scene_id: str = Field(pattern=r"^scene-\d{2}$", description="从scene-01开始编号。")
     narration: str = Field(
-        min_length=1,
-        description="这一幕所对应的原始口播稿内容，不要增加新事实。"
+        min_length=1, description="这一幕所对应的原始口播稿内容，不要增加新事实。"
     )
-    visual_intent: str = Field(
-        min_length=1,
-        description="这一幕希望画面表达的核心意思"
-    )
+    visual_intent: str = Field(min_length=1, description="这一幕希望画面表达的核心意思")
     text_elements: list[str] = Field(
-        min_length=1,
-        max_length=4,
-        description="画面中出现的简短文字。"
+        min_length=1, max_length=4, description="画面中出现的简短文字。"
     )
-    animation: str = Field(
-        min_length=1,
-        description="简单可实现的动画。"
-    )
+    animation: str = Field(min_length=1, description="简单可实现的动画。")
     duration_seconds: int = Field(
-        ge=2,
-        le=20,
-        description="这一幕的预计时长，单位为秒。"
+        ge=2, le=20, description="这一幕的预计时长，单位为秒。"
     )
+
 
 class VideoSpec(BaseModel):
     title: str = Field(min_length=1, max_length=30)
-    aspect_ratio:Literal["9:16"] = "9:16"
-    fps:Literal[30] = 30
+    aspect_ratio: Literal["9:16"] = "9:16"
+    fps: Literal[30] = 30
     scenes: list[VideoScene] = Field(min_length=1, max_length=6)
 
     @model_validator(mode="after")
     def validate_scene_id(self):
         expected_ids = [
-            f"scene-{index:02d}" for index in range(1,len(self.scenes) + 1)
+            f"scene-{index:02d}" for index in range(1, len(self.scenes) + 1)
         ]
 
         actual_ids = [scene.scene_id for scene in self.scenes]
@@ -75,7 +60,7 @@ class VideoSpec(BaseModel):
         if actual_ids != expected_ids:
             raise ValueError("scene_id 必须从 scene-01 开始编号")
         return self
-    
+
     @property
-    def estimated_duration_second(self) -> int:
+    def estimated_duration_seconds(self) -> int:
         return sum(scene.duration_seconds for scene in self.scenes)

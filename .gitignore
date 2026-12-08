@@ -45,5 +45,6 @@ dist/
 var/
 .env
 .langgraph_api
-workspace
+/workspace/*
+!/workspace/skills/
 __pycache__

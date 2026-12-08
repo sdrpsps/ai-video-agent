@@ -68,11 +68,11 @@ def save_video_spec_artifact(video_spec: VideoSpec) -> dict[str, object]:
     try:
         lines = [
             "# Video Spec",
-            ""
-            "## Basic"
+            "",
+            "## Basic",
             f"- title: {video_spec.title}",
             f"- aspect_ratio: {video_spec.aspect_ratio}",
-            f"- estimated_duration: {video_spec.estimated_duration_second}s",
+            f"- estimated_duration: {video_spec.estimated_duration_seconds}s",
             f"- fps: {video_spec.fps}",
             "",
             "## Scenes"
@@ -87,7 +87,7 @@ def save_video_spec_artifact(video_spec: VideoSpec) -> dict[str, object]:
                     f"- visual_intent:{scene.visual_intent}",
                     f"- text_elements:{'、'.join(scene.text_elements)}",
                     f"- animation:{scene.animation}",
-                    f"- duration:{scene.duration_seconds}s"
+                    f"- duration:{scene.duration_seconds}s",
                     "",
                 ]
             )

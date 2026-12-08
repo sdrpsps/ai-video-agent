@@ -12,12 +12,13 @@ dependencies = [
     "langchain-core==1.6.6",
     "langgraph-cli[inmem]==0.4.31",
     "langchain==1.3.17",
-    "langchain-anthropic==1.6.1",
+    "langchain-openai==1.6.7",
     "pydantic-settings==2.15.0",
 ]
 
 [project.scripts]
 ai-video-agent = "ai_video_agent.interfaces.main:main"
+ai-video-project = "ai_video_agent.interfaces.project_builder:main"
 
 [build-system]
 requires = ["uv_build>=0.12.19,<0.13.0"]

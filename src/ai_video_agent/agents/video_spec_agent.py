@@ -1,4 +1,5 @@
 from deepagents import create_deep_agent
+from langchain.agents.structured_output import ToolStrategy
 from langchain.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 
@@ -19,26 +20,19 @@ SYSTEM_PROMPT = """
 这次任务的口播稿会直接放到用户消息当中，当前阶段不读取文件，也不写文件。
 """
 
+
 def create_video_spec_agent():
     """创建返回VideoSpec结构的Deep Agent。"""
-
-    # register_harness_profile(
-    #     "anthropic",
-    #     HarnessProfile(
-    #         excluded_middleware=frozenset(
-    #             {"AnthropicPromptCachingMiddleware"}
-    #         )
-    #     )
-    # )
 
     return create_deep_agent(
         model=create_model(),
         system_prompt=SYSTEM_PROMPT,
-        response_format=VideoSpec
+        response_format=ToolStrategy(VideoSpec),
     )
 
+
 def generate_video_spec(
-    state:dict[str, object],
+    state: dict[str, object],
     config: RunnableConfig,
 ) -> dict[str, object]:
     """根据状态中的口播稿，生成并保存真实的videoSpec。"""
@@ -50,7 +44,7 @@ def generate_video_spec(
         agent = create_video_spec_agent()
         result = agent.invoke(
             {
-                "messages":[
+                "messages": [
                     HumanMessage(
                         content=(
                             "请根据下面的最终口播稿生成videoSpec"
@@ -60,18 +54,15 @@ def generate_video_spec(
                     )
                 ]
             },
-            config=config
+            config=config,
         )
 
-        video_spec=result["structured_response"]
+        video_spec = result["structured_response"]
         print(
             "[video_spec] 结构化结果"
             f"{len(video_spec.scenes)}幕，"
-            f"预计{video_spec.estimated_duration_second}秒"
+            f"预计{video_spec.estimated_duration_seconds}秒"
         )
         return save_video_spec_artifact(video_spec)
     except (KeyError, OSError, RuntimeError, ValueError) as error:
-        return {
-            "stage":"FAILED",
-            "errors":[f"生成 VideoSpec 失败:{error}"]
-        }
+        return {"stage": "FAILED", "errors": [f"生成 VideoSpec 失败:{error}"]}
