@@ -19,7 +19,8 @@ Stage = Literal[
 class VideoState(TypedDict):
     """视频工作流状态"""
 
-    thread_id: str
+    thread_id: str | None
+    run_id: str | None
     script: str
     script_path: str | None
     project_state_path: str | None

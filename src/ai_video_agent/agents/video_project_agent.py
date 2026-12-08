@@ -5,10 +5,8 @@ from langchain_core.runnables import RunnableConfig
 
 from ai_video_agent.infrastructure.model import create_model
 from ai_video_agent.infrastructure.project_backend import VideoProjectBackend
-from ai_video_agent.infrastructure.storage import WORKSPACE_ROOT
+from ai_video_agent.infrastructure.run_workspace import RunPaths, resolve_run_paths
 from ai_video_agent.infrastructure.video_project import (
-    VIDEO_PROJECT_SKILL_PATH,
-    VIDEO_SPEC_PATH,
     VideoProjectSummary,
     load_video_spec,
     reset_video_project_directory,
@@ -25,19 +23,19 @@ Skill 后，先完整读取 SKILL.md，再读取 /video-spec.md。严格按照 S
 每个场景都用实际场景 ID 直接注册时间轴，例如 window.__timelines["scene-01"] = tl。
 顶层同样用 window.__timelines["video-root"] 注册，并使用 gsap.timeline({ paused: true }) 创建时间轴。
 
-只能修改 /video-project/。/video-spec.md、/script.md、/skills/ 和工作区中的上一阶段工程
-都是只读输入。不要执行 shell、npm、npx、HyperFrames CLI 或 FFmpeg，也不要声称已经
+只能修改 /video-project/。/video-spec.md、/script.md 和 /skills/ 都是只读输入。
+不要执行 shell、npm、npx、HyperFrames CLI 或 FFmpeg，也不要声称已经
 检查、预览或渲染视频。结束前必须读回 index.html、package.json、build-report.md 和
 所有场景文件，确认内容已经真实落盘。
 """.strip()
 
 
-def create_video_project_agent():
+def create_video_project_agent(paths: RunPaths):
     return create_deep_agent(
         model=create_model(),
         system_prompt=SYSTEM_PROMPT,
         middleware=[TodoListMiddleware()],
-        backend=VideoProjectBackend(root_dir=WORKSPACE_ROOT, virtual_mode=True),
+        backend=VideoProjectBackend(root_dir=paths.root, virtual_mode=True),
         skills=["/skills/"],
     )
 
@@ -61,15 +59,16 @@ def _used_file_tool(
 
 
 def generate_video_project(
-    *, config: RunnableConfig | None = None
+    *, run_id: str, config: RunnableConfig | None = None
 ) -> tuple[VideoProjectSummary, list[str]]:
     """负责准备目录，运行Agent检查执行过程，验收生成成果，
     最后返回工程摘要和工具调用记录。"""
+    paths = resolve_run_paths(run_id)
     missing = [
         name
         for name, path in {
-            "video-spec.md": VIDEO_SPEC_PATH,
-            "video-project Skill": VIDEO_PROJECT_SKILL_PATH,
+            "video-spec.md": paths.video_spec,
+            "video-project Skill": paths.video_project_skill,
         }.items()
         if not path.is_file()
     ]
@@ -77,9 +76,9 @@ def generate_video_project(
     if missing:
         raise RuntimeError("缺少工程生成输入:" + "、".join(missing))
 
-    load_video_spec()
-    reset_video_project_directory()
-    agent = create_video_project_agent()
+    load_video_spec(paths)
+    reset_video_project_directory(paths)
+    agent = create_video_project_agent(paths)
     result = agent.invoke(
         {
             "messages": [
@@ -114,7 +113,7 @@ def generate_video_project(
         if not _used_file_tool(calls, "read_file", f"video-project/{filename}"):
             raise RuntimeError(f"DeepAgent 写入后没有读回 {filename}")
 
-    summary = validate_video_project()
+    summary = validate_video_project(paths)
 
     print(
         "[video-project] 工程结构检查通过"

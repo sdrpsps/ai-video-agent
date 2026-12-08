@@ -1,6 +1,6 @@
 from pydantic import ValidationError
 
-from ai_video_agent.application.workflow import build_demo_graph, create_initial_state
+from ai_video_agent.application.workflow import build_demo_graph
 from ai_video_agent.domain.schemas import VideoRequest
 
 SYSTEM_PROMPT = """
@@ -33,22 +33,23 @@ def main() -> None:
         raise SystemExit(1) from None
 
     graph = build_demo_graph()
-    initial_state = create_initial_state(request)
 
     print("输入校验通过")
     print(f"口播稿字符：{len(request.script)}")
     print(f"设计来源：{request.design_source}")
-    print(f"初始状态：{initial_state['stage']}")
 
-    result = graph.invoke(initial_state)
+    result = graph.invoke(request.model_dump())
     print("========================================")
     print(result.keys())
     print(f"最终状态：{result['stage']}")
-    print(f"线程ID：{result['thread_id']}")
+    print(f"业务 Run ID：{result['run_id']}")
     print(f"脚本路径：{result['script_path']}")
     print(f"状态路径：{result['project_state_path']}")
     print(f"VideoSpec路径：{result['video_spec_path']}")
     print(f"视频幕数：{result['scene_count']}")
     print(f"工程路径：{result['project_path']}")
     print(f"输出路径：{result['output_path']}")
-    
+    if result["stage"] == "FAILED":
+        for error in result["errors"]:
+            print(f"- {error}")
+        raise SystemExit(1)

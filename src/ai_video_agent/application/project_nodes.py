@@ -4,7 +4,7 @@ from langchain_core.runnables import RunnableConfig
 
 from ai_video_agent.agents.video_project_agent import generate_video_project
 from ai_video_agent.domain.schemas import VideoState
-from ai_video_agent.infrastructure.video_project import VIDEO_SPEC_PATH
+from ai_video_agent.infrastructure.run_workspace import resolve_run_paths
 
 
 def begin_project_build(state: VideoState) -> dict[str, object]:
@@ -26,11 +26,14 @@ def build_video_project(
     if state.get("stage") == "FAILED":
         return {}
     try:
-        state_spec_path = Path(str(state["video_spec_path"]))
-        if state_spec_path.resolve() != VIDEO_SPEC_PATH.resolve():
-            raise ValueError("状态中的 video_spec_path 不是当前工作区的VideoSpec")
+        run_id = state["run_id"]
+        if run_id is None:
+            raise ValueError("状态中缺少业务 Run ID")
+        paths = resolve_run_paths(run_id)
+        if Path(str(state["video_spec_path"])) != paths.video_spec:
+            raise ValueError("状态中的 video_spec_path 不属于当前任务")
 
-        summary, _tool_names = generate_video_project(config=config)
+        summary, _tool_names = generate_video_project(run_id=run_id, config=config)
         expected_scene_count = int(state.get("scene_count", 0))
         actual_scene_count = len(summary.scene_ids)
         if actual_scene_count != expected_scene_count:

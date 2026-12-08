@@ -2,15 +2,7 @@ import json
 from pathlib import Path
 
 from ai_video_agent.domain.schemas import VideoSpec, VideoState
-
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-WORKSPACE_ROOT = PROJECT_ROOT / "workspace"
-SCRIPT_PATH = WORKSPACE_ROOT / "script.md"
-STATE_PATH = WORKSPACE_ROOT / "project-state.json"
-
-VIDEO_SPEC_PATH = WORKSPACE_ROOT / "video-spec.md"
-PROJECT_PATH = WORKSPACE_ROOT / "video-project"
-PREVIEW_PATH = PROJECT_PATH / "output" / "preview.txt"
+from ai_video_agent.infrastructure.run_workspace import resolve_run_paths
 
 
 def _write_if_changed(path: Path, content: str) -> bool:
@@ -30,36 +22,44 @@ def _write_if_changed(path: Path, content: str) -> bool:
 def save_script_artifact(state: VideoState) -> dict[str, object]:
     """是把状态中的最终口播稿保存为具体的Script.md文件"""
     try:
+        script_path = resolve_run_paths(state["run_id"]).script
         script = str(state["script"]).strip()
         content = f"# Script\n\n{script}\n"
-        changed = _write_if_changed(SCRIPT_PATH, content)
+        changed = _write_if_changed(script_path, content)
         action = "写入" if changed else "内容没有变化，跳过写入"
-        print(f"[storage] {action}, {SCRIPT_PATH}")
-        return {"script_path": str(SCRIPT_PATH)}
-    except (KeyError, OSError) as error:
+        print(f"[storage] {action}, {script_path}")
+        return {"script_path": str(script_path)}
+    except (KeyError, OSError, ValueError) as error:
         return {"stage": "FAILED", "errors": [f"保存script.md失败: {error}"]}
 
 
 def save_project_state(state: VideoState) -> dict[str, object]:
     """把当前状态保存为便于观察的project-state.json文件。"""
     try:
+        state_path = resolve_run_paths(state["run_id"]).state
         snapshot = dict(state)
-        snapshot["project_state_path"] = str(STATE_PATH)
+        snapshot["project_state_path"] = str(state_path)
         content = (
             json.dumps(snapshot, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         )
 
-        changed = _write_if_changed(STATE_PATH, content)
+        changed = _write_if_changed(state_path, content)
         action = "写入" if changed else "内容没有变化，跳过写入"
-        print(f"[storage] {action}, {STATE_PATH}")
-        return {"project_state_path": str(STATE_PATH)}
-    except (TypeError, OSError) as error:
-        return {"stage": "FAILED", "errors": [f"保存 project-state.json 失败: {error}"]}
+        print(f"[storage] {action}, {state_path}")
+        return {"project_state_path": str(state_path)}
+    except (KeyError, TypeError, OSError, ValueError) as error:
+        return {
+            "stage": "FAILED",
+            "errors": [*state["errors"], f"保存 project-state.json 失败: {error}"],
+        }
 
 
-def save_video_spec_artifact(video_spec: VideoSpec) -> dict[str, object]:
+def save_video_spec_artifact(
+    video_spec: VideoSpec, *, run_id: str | None
+) -> dict[str, object]:
     """把结构化输出的VideoSpec保存为后续阶段可以读取的Markdown文件。"""
     try:
+        spec_path = resolve_run_paths(run_id).video_spec
         lines = [
             "# Video Spec",
             "",
@@ -87,15 +87,15 @@ def save_video_spec_artifact(video_spec: VideoSpec) -> dict[str, object]:
             )
 
         content = "\n".join(lines).rstrip() + "\n"
-        changed = _write_if_changed(VIDEO_SPEC_PATH, content)
+        changed = _write_if_changed(spec_path, content)
         action = "写入" if changed else "内容没有变化，跳过写入"
-        print(f"[storage] {action}：{VIDEO_SPEC_PATH}")
+        print(f"[storage] {action}：{spec_path}")
         return {
             "stage": "SPEC_READY",
-            "video_spec_path": str(VIDEO_SPEC_PATH),
+            "video_spec_path": str(spec_path),
             "scene_count": len(video_spec.scenes),
         }
-    except (KeyError, OSError) as error:
+    except (OSError, ValueError) as error:
         return {
             "stage": "FAILED",
             "errors": [f"保存 video-spec.md 失败：{error}"],
@@ -109,6 +109,7 @@ def save_demo_video_spec(state: VideoState) -> dict[str, object]:
         return {}
 
     try:
+        spec_path = resolve_run_paths(state["run_id"]).video_spec
         content = (
             "# Video Spec\n\n"
             "## Basic\n"
@@ -120,14 +121,14 @@ def save_demo_video_spec(state: VideoState) -> dict[str, object]:
             "  visual_intent: 用简单文字和图形解释主题\n"
             "  duration: 30s\n"
         )
-        changed = _write_if_changed(VIDEO_SPEC_PATH, content)
+        changed = _write_if_changed(spec_path, content)
         action = "写入" if changed else "内容没有变化，跳过写入"
-        print(f"[storage] {action}：{VIDEO_SPEC_PATH}")
+        print(f"[storage] {action}：{spec_path}")
         return {
             "stage": "SPEC_READY",
-            "video_spec_path": str(VIDEO_SPEC_PATH),
+            "video_spec_path": str(spec_path),
         }
-    except (KeyError, OSError) as error:
+    except (KeyError, OSError, ValueError) as error:
         return {
             "stage": "FAILED",
             "errors": [f"保存教学版 video-spec.md 失败：{error}"],
@@ -141,18 +142,19 @@ def render_demo(state: VideoState) -> dict[str, object]:
         return {}
 
     try:
+        preview_path = resolve_run_paths(state["run_id"]).preview
         content = (
             "本文件是本节的渲染占位产物，不是真实视频。\n"
             f"VideoSpec：{state.get('video_spec_path')}\n"
         )
-        changed = _write_if_changed(PREVIEW_PATH, content)
+        changed = _write_if_changed(preview_path, content)
         action = "写入" if changed else "内容未变化，跳过写入"
-        print(f"[storage] {action}渲染预览：{PREVIEW_PATH}")
+        print(f"[storage] {action}渲染预览：{preview_path}")
         return {
             "stage": "RENDERING",
-            "output_path": str(PREVIEW_PATH),
+            "output_path": str(preview_path),
         }
-    except OSError as error:
+    except (KeyError, OSError, ValueError) as error:
         return {
             "stage": "FAILED",
             "errors": [f"创建渲染预览失败：{error}"],

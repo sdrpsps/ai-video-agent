@@ -1,0 +1,59 @@
+import re
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+from ai_video_agent.config.settings import PROJECT_ROOT
+
+RUNS_ROOT = PROJECT_ROOT / "var" / "runs"
+VIDEO_PROJECT_SKILL_SOURCE = (
+    PROJECT_ROOT / "workspace" / "skills" / "video-project" / "SKILL.md"
+)
+RUN_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
+
+
+@dataclass(frozen=True)
+class RunPaths:
+    root: Path
+    script: Path
+    state: Path
+    video_spec: Path
+    video_project: Path
+    preview: Path
+    video_project_skill: Path
+
+
+def resolve_run_paths(run_id: str | None) -> RunPaths:
+    """根据业务 Run ID 定位本次任务的输入和产物。"""
+    if run_id is None or not RUN_ID_PATTERN.fullmatch(run_id):
+        raise ValueError("非法的业务 Run ID")
+
+    root = RUNS_ROOT / run_id
+    if root.is_symlink():
+        raise ValueError("业务运行目录不能是符号链接")
+
+    video_project = root / "video-project"
+    return RunPaths(
+        root=root,
+        script=root / "script.md",
+        state=root / "project-state.json",
+        video_spec=root / "video-spec.md",
+        video_project=video_project,
+        preview=video_project / "output" / "preview.txt",
+        video_project_skill=root / "skills" / "video-project" / "SKILL.md",
+    )
+
+
+def prepare_run_workspace() -> str:
+    """创建独立目录并复制工程 Skill，返回新任务的业务 Run ID。"""
+    run_id = uuid4().hex
+    paths = resolve_run_paths(run_id)
+    paths.root.mkdir(parents=True, exist_ok=False)
+    try:
+        paths.video_project_skill.parent.mkdir(parents=True)
+        shutil.copy2(VIDEO_PROJECT_SKILL_SOURCE, paths.video_project_skill)
+    except OSError:
+        shutil.rmtree(paths.root, ignore_errors=True)
+        raise
+    return run_id
