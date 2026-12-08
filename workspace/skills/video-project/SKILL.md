@@ -23,6 +23,7 @@ description: 根据工作目录中的完整 video-spec.md，在 video-project �
 6. 创建配置、npm 脚本和 `build-report.md`；
 7. 读回 `index.html`、`package.json`、`build-report.md` 和每个场景文件；
 8. 确认场景数量、ID、开始时间、时长和总时长与 VideoSpec 一致。
+9. `authoringSkill`应该是固定的自变量`general-video`,不能理解为工程文件夹的名字。完成后读回`hyperframes.json`文件,确认该字段完全一致。
 
 例如，场景时长依次为 3、5、4 秒时：
 

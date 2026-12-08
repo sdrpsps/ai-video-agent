@@ -3,9 +3,12 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 from ai_video_agent.agents.video_spec_agent import generate_video_spec
+from ai_video_agent.application.project_nodes import (
+    begin_project_build,
+    build_video_project,
+)
 from ai_video_agent.domain.schemas import VideoRequest
 from ai_video_agent.infrastructure.storage import (
-    build_demo_project,
     render_demo,
     save_project_state,
     save_script_artifact,
@@ -17,6 +20,7 @@ Stage = Literal[
     "DESIGN_READY",
     "SPEC_READY",
     "BUILDING",
+    "PROJECT_READY",
     "VALIDATING",
     "RENDERING",
     "COMPLETED",
@@ -121,7 +125,8 @@ def build_demo_graph():
     builder.add_node("save_script", save_script_artifact)
     builder.add_node("prepare_design", prepare_design)
     builder.add_node("save_video_spec", generate_video_spec)
-    builder.add_node("build_project", build_demo_project)
+    builder.add_node("begin_project_build", begin_project_build)
+    builder.add_node("build_project", build_video_project)
     builder.add_node("validate_demo", validate_demo)
     builder.add_node("render_demo", render_demo)
     builder.add_node("complete_demo", complete_demo)
@@ -133,7 +138,8 @@ def build_demo_graph():
     builder.add_edge("receive_request", "save_script")
     builder.add_edge("save_script", "prepare_design")
     builder.add_edge("prepare_design", "save_video_spec")
-    builder.add_edge("save_video_spec", "build_project")
+    builder.add_edge("save_video_spec", "begin_project_build")
+    builder.add_edge("begin_project_build", "build_project")
     builder.add_edge("build_project", "validate_demo")
     builder.add_conditional_edges(
         "validate_demo",
