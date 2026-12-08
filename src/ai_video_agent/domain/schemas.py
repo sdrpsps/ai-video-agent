@@ -1,5 +1,35 @@
+from typing import Literal, TypedDict
+
 from pydantic import BaseModel, Field, field_validator, model_validator
-from typing import Literal
+
+Stage = Literal[
+    "RECEIVED",
+    "WAITING_FOR_DESIGN",
+    "DESIGN_READY",
+    "SPEC_READY",
+    "BUILDING",
+    "PROJECT_READY",
+    "VALIDATING",
+    "RENDERING",
+    "COMPLETED",
+    "FAILED",
+]
+
+
+class VideoState(TypedDict):
+    """视频工作流状态"""
+
+    thread_id: str
+    script: str
+    script_path: str | None
+    project_state_path: str | None
+    design_source: Literal["default", "custom"]
+    video_spec_path: str | None
+    project_path: str | None
+    output_path: str | None
+    stage: Stage
+    scene_count: int
+    errors: list[str]
 
 
 class CourseReview(BaseModel):

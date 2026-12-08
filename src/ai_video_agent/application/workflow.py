@@ -1,5 +1,3 @@
-from typing import Literal, TypedDict
-
 from langgraph.graph import END, START, StateGraph
 
 from ai_video_agent.agents.video_spec_agent import generate_video_spec
@@ -7,41 +5,12 @@ from ai_video_agent.application.project_nodes import (
     begin_project_build,
     build_video_project,
 )
-from ai_video_agent.domain.schemas import VideoRequest
+from ai_video_agent.domain.schemas import VideoRequest, VideoState
 from ai_video_agent.infrastructure.storage import (
     render_demo,
     save_project_state,
     save_script_artifact,
 )
-
-Stage = Literal[
-    "RECEIVED",
-    "WAITING_FOR_DESIGN",
-    "DESIGN_READY",
-    "SPEC_READY",
-    "BUILDING",
-    "PROJECT_READY",
-    "VALIDATING",
-    "RENDERING",
-    "COMPLETED",
-    "FAILED",
-]
-
-
-class VideoState(TypedDict):
-    """视频工作流状态"""
-
-    thread_id: str
-    script: str
-    script_path: str | None
-    project_state_path: str | None
-    design_source: Literal["default", "custom"]
-    video_spec_path: str | None
-    project_path: str | None
-    output_path: str | None
-    stage: Stage
-    scene_count: int
-    errors: list[str]
 
 
 def create_initial_state(

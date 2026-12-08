@@ -3,7 +3,7 @@ from langchain.agents.structured_output import ToolStrategy
 from langchain.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 
-from ai_video_agent.domain.schemas import VideoSpec
+from ai_video_agent.domain.schemas import VideoSpec, VideoState
 from ai_video_agent.infrastructure.model import create_model
 from ai_video_agent.infrastructure.storage import save_video_spec_artifact
 
@@ -32,7 +32,7 @@ def create_video_spec_agent():
 
 
 def generate_video_spec(
-    state: dict[str, object],
+    state: VideoState,
     config: RunnableConfig,
 ) -> dict[str, object]:
     """根据状态中的口播稿，生成并保存真实的videoSpec。"""

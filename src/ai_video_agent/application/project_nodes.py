@@ -1,13 +1,13 @@
-from collections.abc import Mapping
 from pathlib import Path
 
 from langchain_core.runnables import RunnableConfig
 
 from ai_video_agent.agents.video_project_agent import generate_video_project
+from ai_video_agent.domain.schemas import VideoState
 from ai_video_agent.infrastructure.video_project import VIDEO_SPEC_PATH
 
 
-def begin_project_build(state: Mapping[str, object]) -> dict[str, object]:
+def begin_project_build(state: VideoState) -> dict[str, object]:
     """在长时间Agent创建工程记录的时候， BUILDING阶段。"""
     if state.get("stage") == "FAILED":
         return {}
@@ -20,7 +20,7 @@ def begin_project_build(state: Mapping[str, object]) -> dict[str, object]:
 
 
 def build_video_project(
-    state: Mapping[str, object], config: RunnableConfig
+    state: VideoState, config: RunnableConfig
 ) -> dict[str, object]:
     """调用工程生成Agent，并且完成结果写回统一状态。"""
     if state.get("stage") == "FAILED":

@@ -1,8 +1,7 @@
 import json
-from collections.abc import Mapping
 from pathlib import Path
 
-from ai_video_agent.domain.schemas import VideoSpec
+from ai_video_agent.domain.schemas import VideoSpec, VideoState
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 WORKSPACE_ROOT = PROJECT_ROOT / "workspace"
@@ -28,7 +27,7 @@ def _write_if_changed(path: Path, content: str) -> bool:
     return True
 
 
-def save_script_artifact(state: Mapping[str, object]) -> dict[str, object]:
+def save_script_artifact(state: VideoState) -> dict[str, object]:
     """是把状态中的最终口播稿保存为具体的Script.md文件"""
     try:
         script = str(state["script"]).strip()
@@ -41,7 +40,7 @@ def save_script_artifact(state: Mapping[str, object]) -> dict[str, object]:
         return {"stage": "FAILED", "errors": [f"保存script.md失败: {error}"]}
 
 
-def save_project_state(state: Mapping[str, object]) -> dict[str, object]:
+def save_project_state(state: VideoState) -> dict[str, object]:
     """把当前状态保存为便于观察的project-state.json文件。"""
     try:
         snapshot = dict(state)
@@ -103,7 +102,7 @@ def save_video_spec_artifact(video_spec: VideoSpec) -> dict[str, object]:
         }
 
 
-def save_demo_video_spec(state: Mapping[str, object]) -> dict[str, object]:
+def save_demo_video_spec(state: VideoState) -> dict[str, object]:
     """生成一个教学版 VideoSpec，不调用模型，也不代表正式规范。"""
 
     if state.get("stage") == "FAILED":
@@ -135,7 +134,7 @@ def save_demo_video_spec(state: Mapping[str, object]) -> dict[str, object]:
         }
 
 
-def render_demo(state: Mapping[str, object]) -> dict[str, object]:
+def render_demo(state: VideoState) -> dict[str, object]:
     """创建文本预览占位文件，模拟渲染完成后的输出路径。"""
 
     if state.get("stage") == "FAILED":
