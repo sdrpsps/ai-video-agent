@@ -3,6 +3,7 @@ export const STAGES = [
   ["WAITING_FOR_DESIGN", "等待设计选择"],
   ["DESIGN_READY", "准备设计"],
   ["SPEC_READY", "生成分镜"],
+  ["AUDIO_READY", "生成逐幕配音"],
   ["BUILDING", "构建视频工程"],
   ["PROJECT_READY", "工程已生成"],
   ["VALIDATING", "校验产物"],
@@ -18,6 +19,8 @@ export type WorkflowState = {
   run_id?: string | null;
   design_path?: string | null;
   video_spec_path?: string | null;
+  audio_manifest_path?: string | null;
+  audio_paths?: string[];
   project_path?: string | null;
   errors?: string[];
 };

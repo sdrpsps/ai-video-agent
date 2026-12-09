@@ -13,12 +13,20 @@ description: 根据工作目录中的 video-spec.md 和 design.md，在 video-pr
 `/video-spec.md` 和 `/design.md` 是只读输入。只允许修改 `/video-project/`。上一阶段的
 `/multiscene-demo/` 只用于理解工程契约，不要复制或修改它。
 
+本课的 WAV 和音频清单是工作流独立产物。工程的场景起点和时长仍以 VideoSpec 为准。
+
+## HTML 和时间轴契约
+
+按本 Skill 指定的元素和文件写入 `data-*` 属性及时间轴。将 `data-width`、`data-height`
+和 `data-duration` 直接写在对应的根标签上。检查实际的开始标签，CSS 尺寸和 viewport
+属于不同的配置。
+
 ## 必须执行的步骤
 
 1. 使用 `write_todos` 列出读取输入、规划时间轴、生成工程、读回检查四个阶段；
 2. 读取完整的 `/video-spec.md` 和 `/design.md`，处理 VideoSpec 的全部场景。
 3. 在所有场景中应用设计文件的配色、排版、安全区和动效。
-4. 按 VideoSpec 顺序累计每幕的 `data-start`；
+4. 先按 VideoSpec 列出每幕的 ID、文件名、开始时间、时长和结束时间。第一幕从 0 开始，每幕结束时间等于下一幕开始时间。
 5. 为每幕创建一个独立 Sub-composition；
 6. 创建顶层 `index.html`，连续挂载全部场景；
 7. 创建配置、npm 脚本和 `build-report.md`；
@@ -104,19 +112,19 @@ output/
 ## 顶层 `index.html` 契约
 
 1. 顶层是 Standalone Composition，不使用 `<template>`；
-2. 画布固定为 1080×1920；
-3. 根节点是 `<main id="root">`，`data-composition-id="video-root"`；
-4. 根节点 `data-duration` 等于全部场景时长之和；
+2. `<body>` 直接包含一个顶层合成根节点，CSS 尺寸使用 `width: 100%; height: 100%`。
+3. 根节点为 `<main id="root" data-composition-id="video-root" data-width="1080" data-height="1920">`，并在同一个标签上写入 `data-duration`。
+4. 根节点 `data-duration` 使用全部场景时长之和，属性值为纯数字秒数。
 5. 每幕有且只有一个挂载节点，类名包含 `clip`；
 6. 挂载点的 ID、`data-composition-id` 与场景 ID 一致；
 7. `data-composition-src="compositions/<scene-id>.html"`；
-8. `data-start` 使用累计开始时间，`data-duration` 使用本幕时长；
+8. `data-start` 使用累计开始时间，`data-duration` 使用本幕时长，均为纯数字秒数。
 9. 每个挂载点都写入 `data-track-index="1"`、`data-width="1080"`、
    `data-height="1920"`；
 10. 在 `<head>` 加载 GSAP 3.15.0；
 11. 只创建一个 `gsap.timeline({ paused: true })`，并注册到
     `window.__timelines["video-root"]`；
-12. 不把子场景时间轴手动加入顶层时间轴。
+12. 子场景通过挂载节点接入，顶层独立注册自己的时间轴。
 
 ## 每个场景文件的契约
 
@@ -126,8 +134,8 @@ output/
 2. 根节点必须是 `id="root"`，并使用 `#root` 设置样式；
 3. `#root` 使用 `width: 100%; height: 100%`，画布由 `data-width` 和
    `data-height` 描述；
-4. 根节点 Composition ID 与文件名一致，并写入本幕 `data-duration`；
-5. 页面必须包含完整 narration，以及 `text_elements` 的每一项；
+4. 根节点 Composition ID 与文件名一致，在同一个标签直接写入 `data-width="1080"`、`data-height="1920"` 和本幕 `data-duration`。
+5. 在模板内的可见 DOM 文本中写出完整 narration 和每一项 `text_elements`。
 6. 画面只使用标题、视觉意图、关键词、口播、场景编号和简单几何装饰；
 7. 使用 `/design.md` 中的配色和动效参数。
 8. 课程工程使用 `font-family: system-ui, sans-serif`。用字号、字重、间距和版式体现设计文件中的排版意图。
@@ -139,6 +147,8 @@ output/
 13. 不对 `.clip` 补间 `display`、`visibility` 或 `autoAlpha`；
 14. 不用 CSS `transform` 设置随后还要由 GSAP 补间的初始位移；
 15. 正文不用 `<br>` 强制换行，标题、说明和口播保持不重叠。
+
+场景内部元素 ID 使用场景前缀，例如 `scene-01-title`。每个媒体元素使用唯一 `id`，本地媒体按工程路径加载。
 
 ## `build-report.md`
 
@@ -174,6 +184,7 @@ output/
 
 ## 完成条件
 
+- 已直接核对顶层 `video-root` 和每幕根标签的画布属性、挂载点与文件名，以及各幕连续的开始和结束时间。
 - 已读取 `/video-spec.md` 和 `/design.md`，所有场景均使用本次任务的设计参数。
 - 每个场景都有且只有一个同名 Composition；
 - `index.html` 连续挂载全部场景；

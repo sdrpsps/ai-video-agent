@@ -2,7 +2,7 @@
 
 ## 启动 Agent Server
 
-在项目根目录根据 `.env.example` 创建 `.env`，填好 `OPENAI_API_KEY`、`OPENAI_MODEL` 和所需的 `OPENAI_BASE_URL`，然后启动服务。
+在项目根目录根据 `.env.example` 创建 `.env`。分镜和工程生成使用 `OPENAI_API_KEY`、`OPENAI_MODEL` 和所需的 `OPENAI_BASE_URL`。逐幕配音使用 `DASHSCOPE_API_KEY` 和 `DASHSCOPE_WORKSPACE_ID`，工作空间须位于百炼华北 2（北京）。
 
 ```sh
 make dev
@@ -41,6 +41,8 @@ npm run dev
 
 打开 `http://localhost:5173`。Vite 将网页请求代理到 Agent Server。CLI 和 Vite 都从项目根目录的 `.env` 读取 `AGENT_SERVER_URL` 和 `AGENT_SERVER_GRAPH_ID`，默认连接 `http://127.0.0.1:2024` 上的 `video_workflow`。
 
-每次提交都会创建独立的 Thread，先将 `script.md` 和 `project-state.json` 保存到 `var/runs/<业务 Run ID>/`。选择默认或自定义设计并确认后，工作流会在相同目录写入 `design.md`，继续生成分镜和视频工程。
+每次提交都会创建独立的 Thread，先将 `script.md` 和 `project-state.json` 保存到 `var/runs/<业务 Run ID>/`。确认设计后，工作流会在同一目录写入 `design.md` 和 `video-spec.md`，再用 `qwen-audio-3.1-tts-plus` 生成 `audio/scene-NN.wav`。所有 WAV 保存后，工作流发布 `audio-manifest.json`，记录逐幕口播、相对路径、实测时长和配音请求 ID，再继续生成视频工程。
+
+本课交付配音文件和清单。HyperFrames 的画面时长仍使用 VideoSpec 的估算值，实测音频时长留给下一课的画面与字幕对齐。
 
 自定义 Markdown 支持 `Canvas.safe_area`、`Colors`、`Typography` 和 `Motion` 中的字段，只需填写要覆盖的项。画幅和帧率固定为 `9:16` 和 `30 fps`。可参照 [默认设计](data/default-design.md) 和 [自定义示例](data/custom-design-example.md)。

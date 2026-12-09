@@ -3,6 +3,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Checkpointer, interrupt
 
 from ai_video_agent.agents.video_spec_agent import generate_video_spec
+from ai_video_agent.application.audio_nodes import prepare_audio
 from ai_video_agent.application.project_nodes import (
     begin_project_build,
     build_video_project,
@@ -14,6 +15,10 @@ from ai_video_agent.domain.schemas import (
     VideoState,
     VideoWorkflowInput,
 )
+from ai_video_agent.infrastructure.audio_assets import (
+    load_audio_manifest,
+    validate_manifest_against_spec,
+)
 from ai_video_agent.infrastructure.run_workspace import prepare_run_workspace, resolve_run_paths
 from ai_video_agent.infrastructure.storage import (
     render_demo,
@@ -21,6 +26,7 @@ from ai_video_agent.infrastructure.storage import (
     save_project_state,
     save_script_artifact,
 )
+from ai_video_agent.infrastructure.video_project import load_video_spec
 
 
 DESIGN_CHOICE = DesignInterruptPayload(
@@ -52,6 +58,8 @@ def initialize_run(request: VideoWorkflowInput, config: RunnableConfig) -> Video
         "custom_design_markdown": None,
         "design_path": None,
         "video_spec_path": None,
+        "audio_manifest_path": None,
+        "audio_paths": [],
         "script_path": None,
         "project_state_path": None,
         "project_path": None,
@@ -135,6 +143,10 @@ def validate_demo(state: VideoState) -> dict[str, object]:
         missing.append("design_path")
     if not state["video_spec_path"]:
         missing.append("video_spec_path")
+    if not state.get("audio_manifest_path"):
+        missing.append("audio_manifest_path")
+    if not state.get("audio_paths"):
+        missing.append("audio_paths")
     if not state["project_path"]:
         missing.append("project_path")
 
@@ -143,6 +155,17 @@ def validate_demo(state: VideoState) -> dict[str, object]:
             "stage": "FAILED",
             "errors": [f"教学版检查失败，缺少：{', '.join(missing)}"],
         }
+    try:
+        paths = resolve_run_paths(state["run_id"])
+        if state["audio_manifest_path"] != str(paths.audio_manifest):
+            raise ValueError("状态中的音频清单不属于当前任务")
+        manifest = load_audio_manifest(paths)
+        validate_manifest_against_spec(manifest, load_video_spec(paths))
+        expected_paths = [str(paths.root / scene.audio_path) for scene in manifest.scenes]
+        if state["audio_paths"] != expected_paths:
+            raise ValueError("状态中的音频路径与当前任务的清单不一致")
+    except (OSError, ValueError) as error:
+        return {"stage": "FAILED", "errors": [f"音频产物检查失败：{error}"]}
     return {"stage": "VALIDATING"}
 
 
@@ -172,6 +195,7 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     builder.add_node("request_design_choice", request_design_choice)
     builder.add_node("prepare_design", prepare_design)
     builder.add_node("save_video_spec", generate_video_spec)
+    builder.add_node("prepare_audio", prepare_audio)
     builder.add_node("begin_project_build", begin_project_build)
     builder.add_node("build_project", build_video_project)
     builder.add_node("validate_demo", validate_demo)
@@ -196,7 +220,8 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     )
     builder.add_edge("request_design_choice", "prepare_design")
     builder.add_edge("prepare_design", "save_video_spec")
-    builder.add_edge("save_video_spec", "begin_project_build")
+    builder.add_edge("save_video_spec", "prepare_audio")
+    builder.add_edge("prepare_audio", "begin_project_build")
     builder.add_edge("begin_project_build", "build_project")
     builder.add_edge("build_project", "validate_demo")
     builder.add_conditional_edges(

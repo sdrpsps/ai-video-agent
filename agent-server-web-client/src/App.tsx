@@ -257,6 +257,19 @@ export default function App() {
               {workflow.video_spec_path && (
                 <div><dt>分镜文件</dt><dd><code>{workflow.video_spec_path}</code></dd></div>
               )}
+              {workflow.audio_manifest_path && (
+                <div><dt>音频清单</dt><dd><code>{workflow.audio_manifest_path}</code></dd></div>
+              )}
+              {!!workflow.audio_paths?.length && (
+                <div>
+                  <dt>逐幕音频</dt>
+                  <dd>
+                    <ul className="artifact-list">
+                      {workflow.audio_paths.map((path) => <li key={path}><code>{path}</code></li>)}
+                    </ul>
+                  </dd>
+                </div>
+              )}
               {workflow.project_path && (
                 <div><dt>视频工程</dt><dd><code>{workflow.project_path}</code></dd></div>
               )}

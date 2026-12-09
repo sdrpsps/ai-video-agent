@@ -7,6 +7,7 @@ Stage = Literal[
     "WAITING_FOR_DESIGN",
     "DESIGN_READY",
     "SPEC_READY",
+    "AUDIO_READY",
     "BUILDING",
     "PROJECT_READY",
     "VALIDATING",
@@ -28,6 +29,8 @@ class VideoState(TypedDict):
     custom_design_markdown: str | None
     design_path: str | None
     video_spec_path: str | None
+    audio_manifest_path: str | None
+    audio_paths: list[str]
     project_path: str | None
     output_path: str | None
     stage: Stage

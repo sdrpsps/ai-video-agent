@@ -279,6 +279,14 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 
+.artifact-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .script-panel[data-waiting="true"] #script {
   min-height: 150px;
 }

@@ -158,6 +158,11 @@ def main() -> None:
         print(f"任务目录：{Path(state_path).parent}")
     print(f"设计文件：{result.get('design_path')}")
     print(f"分镜文件：{result.get('video_spec_path')}")
+    print(f"音频清单：{result.get('audio_manifest_path')}")
+    audio_paths = result.get("audio_paths")
+    if isinstance(audio_paths, list):
+        for path in audio_paths:
+            print(f"逐幕音频：{path}")
     print(f"视频工程：{result.get('project_path')}")
 
 
