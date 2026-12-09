@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, ValidationError
+from pydantic import AnyHttpUrl, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -15,6 +15,20 @@ class OpenAISettings(BaseSettings):
         env_file=PROJECT_ROOT / ".env",
         env_file_encoding="utf-8",
         env_prefix="OPENAI_",
+        extra="ignore",
+        str_strip_whitespace=True,
+    )
+
+
+class AgentServerSettings(BaseSettings):
+    url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:2024")
+    graph_id: str = Field(default="video_workflow", min_length=1)
+    timeout_seconds: int = Field(default=1800, ge=1, le=7200)
+
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        env_prefix="AGENT_SERVER_",
         extra="ignore",
         str_strip_whitespace=True,
     )
