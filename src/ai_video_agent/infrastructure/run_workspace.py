@@ -23,7 +23,6 @@ class RunPaths:
     audio_root: Path
     audio_manifest: Path
     video_project: Path
-    preview: Path
     video_project_skill: Path
 
 
@@ -46,9 +45,17 @@ def resolve_run_paths(run_id: str | None) -> RunPaths:
         audio_root=root / "audio",
         audio_manifest=root / "audio-manifest.json",
         video_project=video_project,
-        preview=video_project / "output" / "preview.txt",
         video_project_skill=root / "skills" / "video-project" / "SKILL.md",
     )
+
+
+def copy_video_project_skill(paths: RunPaths) -> None:
+    """同步工程生成规则，使旧任务也能按当前的音画契约重建。"""
+    skill = paths.video_project_skill
+    if any(path.is_symlink() for path in (skill, skill.parent, skill.parent.parent)):
+        raise ValueError("工程 Skill 必须位于当前任务内")
+    skill.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(VIDEO_PROJECT_SKILL_SOURCE, skill)
 
 
 def prepare_run_workspace() -> str:
@@ -57,8 +64,7 @@ def prepare_run_workspace() -> str:
     paths = resolve_run_paths(run_id)
     paths.root.mkdir(parents=True, exist_ok=False)
     try:
-        paths.video_project_skill.parent.mkdir(parents=True)
-        shutil.copy2(VIDEO_PROJECT_SKILL_SOURCE, paths.video_project_skill)
+        copy_video_project_skill(paths)
     except OSError:
         shutil.rmtree(paths.root, ignore_errors=True)
         raise

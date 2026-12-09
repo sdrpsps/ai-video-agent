@@ -39,6 +39,28 @@ def load_audio_manifest(paths: RunPaths) -> AudioManifest:
     return manifest
 
 
+def project_audio_directory(paths: RunPaths) -> Path:
+    assets = paths.video_project / "assets"
+    audio = assets / "audio"
+    if any(path.is_symlink() for path in (paths.video_project, assets, audio)):
+        raise ValueError("工程音频目录必须位于当前任务的 video-project 内")
+    return audio
+
+
+def stage_audio_assets_for_project(manifest: AudioManifest, paths: RunPaths) -> None:
+    """将本次任务的 WAV 复制到工程内，供 HyperFrames 通过相对路径播放。"""
+    target_root = project_audio_directory(paths)
+    target_root.mkdir(parents=True, exist_ok=True)
+    expected = {f"{scene.scene_id}.wav" for scene in manifest.scenes}
+    for child in target_root.iterdir():
+        if child.is_symlink() or not child.is_file() or child.name not in expected:
+            raise ValueError(f"工程音频目录包含非预期项：{child.name}")
+
+    for scene in manifest.scenes:
+        source = paths.root / scene.audio_path
+        shutil.copyfile(source, target_root / source.name)
+
+
 def _publish_audio(paths: RunPaths, staged_audio: Path, staged_manifest: Path) -> None:
     # 先撤下完成标记，直到全部 WAV 就位后再发布清单。
     paths.audio_manifest.unlink(missing_ok=True)

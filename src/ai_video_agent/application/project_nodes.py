@@ -8,13 +8,15 @@ from ai_video_agent.infrastructure.run_workspace import resolve_run_paths
 
 
 def begin_project_build(state: VideoState) -> dict[str, object]:
-    """在长时间Agent创建工程记录的时候， BUILDING阶段。"""
+    """配音齐备后，记录即将开始的工程生成阶段。"""
     if state.get("stage") == "FAILED":
         return {}
-    if not state.get("video_spec_path"):
+    if state.get("stage") != "AUDIO_READY" or not all(
+        state.get(key) for key in ("video_spec_path", "audio_manifest_path", "audio_paths")
+    ):
         return {
             "stage": "FAILED",
-            "errors": ["不能开始生成视频工程:状态中缺少 video_spec_path"],
+            "errors": ["生成有声工程前必须准备好 VideoSpec、音频清单和逐幕 WAV"],
         }
     return {"stage": "BUILDING"}
 
@@ -34,6 +36,8 @@ def build_video_project(
             raise ValueError("状态中的 video_spec_path 不属于当前任务")
         if state.get("design_path") != str(paths.design) or not paths.design.is_file():
             raise ValueError("缺少当前任务的设计文件")
+        if state.get("audio_manifest_path") != str(paths.audio_manifest):
+            raise ValueError("状态中的音频清单不属于当前任务")
 
         summary, _tool_names = generate_video_project(run_id=run_id, config=config)
         expected_scene_count = int(state.get("scene_count", 0))
@@ -47,6 +51,7 @@ def build_video_project(
         return {
             "stage": "PROJECT_READY",
             "project_path": summary.project_path,
+            "timeline_duration_seconds": summary.duration_seconds,
         }
 
     except Exception as error:

@@ -11,7 +11,7 @@ Stage = Literal[
     "BUILDING",
     "PROJECT_READY",
     "VALIDATING",
-    "RENDERING",
+    "PREVIEW_READY",
     "COMPLETED",
     "FAILED",
 ]
@@ -32,6 +32,7 @@ class VideoState(TypedDict):
     audio_manifest_path: str | None
     audio_paths: list[str]
     project_path: str | None
+    timeline_duration_seconds: float
     output_path: str | None
     stage: Stage
     scene_count: int

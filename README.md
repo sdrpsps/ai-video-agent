@@ -25,7 +25,7 @@ uv run ai-video-client --thread-id "$THREAD_ID" --design-source default
 
 第二条命令用来恢复已有的等待任务，`THREAD_ID` 取自该任务的输出。`uv run ai-video-agent` 可直接演示暂停、恢复和写入 `design.md`。演示停在设计准备完成的阶段。
 
-重建已经生成过 VideoSpec 的任务时，使用它的业务 Run ID。
+重建已经生成过 VideoSpec 的任务时，使用它的业务 Run ID。重建会使用已有音频清单，早期缺少清单的任务会先补生成配音。
 
 ```sh
 uv run ai-video-project --run-id <业务 Run ID>
@@ -43,6 +43,8 @@ npm run dev
 
 每次提交都会创建独立的 Thread，先将 `script.md` 和 `project-state.json` 保存到 `var/runs/<业务 Run ID>/`。确认设计后，工作流会在同一目录写入 `design.md` 和 `video-spec.md`，再用 `qwen-audio-3.1-tts-plus` 生成 `audio/scene-NN.wav`。所有 WAV 保存后，工作流发布 `audio-manifest.json`，记录逐幕口播、相对路径、实测时长和配音请求 ID，再继续生成视频工程。
 
-本课交付配音文件和清单。HyperFrames 的画面时长仍使用 VideoSpec 的估算值，实测音频时长留给下一课的画面与字幕对齐。
+工程将逐幕配音复制到 `video-project/assets/audio/`。每幕画面和配音共用同一个时间窗口，时长取自 WAV，从第一幕开始依次累加。原始口播以整幕字幕显示。任务完成时，状态中的 `timeline_duration_seconds` 记录工程总时长。
+
+在任务的 `video-project/` 目录执行 `npm run dev`，即可用本地 HyperFrames Studio 打开有声工程。
 
 自定义 Markdown 支持 `Canvas.safe_area`、`Colors`、`Typography` 和 `Motion` 中的字段，只需填写要覆盖的项。画幅和帧率固定为 `9:16` 和 `30 fps`。可参照 [默认设计](data/default-design.md) 和 [自定义示例](data/custom-design-example.md)。

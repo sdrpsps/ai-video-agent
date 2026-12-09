@@ -15,18 +15,13 @@ from ai_video_agent.domain.schemas import (
     VideoState,
     VideoWorkflowInput,
 )
-from ai_video_agent.infrastructure.audio_assets import (
-    load_audio_manifest,
-    validate_manifest_against_spec,
-)
 from ai_video_agent.infrastructure.run_workspace import prepare_run_workspace, resolve_run_paths
 from ai_video_agent.infrastructure.storage import (
-    render_demo,
     save_design_artifact,
     save_project_state,
     save_script_artifact,
 )
-from ai_video_agent.infrastructure.video_project import load_video_spec
+from ai_video_agent.infrastructure.video_project import validate_video_project
 
 
 DESIGN_CHOICE = DesignInterruptPayload(
@@ -63,6 +58,7 @@ def initialize_run(request: VideoWorkflowInput, config: RunnableConfig) -> Video
         "script_path": None,
         "project_state_path": None,
         "project_path": None,
+        "timeline_duration_seconds": 0.0,
         "output_path": None,
         "stage": "RECEIVED",
         "scene_count": 0,
@@ -126,14 +122,21 @@ def prepare_design(state: VideoState) -> dict[str, object]:
 
 
 def complete_demo(state: VideoState) -> dict[str, object]:
-    """假节点：接收用户请求，更新工作流状态"""
+    """完成有声视频工程任务。"""
     if state["stage"] == "FAILED":
         return {}
     return {"stage": "COMPLETED"}
 
 
+def mark_local_preview_ready(state: VideoState) -> dict[str, object]:
+    """记录工程可在本地 HyperFrames Studio 打开。"""
+    if state["stage"] == "FAILED":
+        return {}
+    return {"stage": "PREVIEW_READY"}
+
+
 def validate_demo(state: VideoState) -> dict[str, object]:
-    """假节点：检查教学版 VideoSpec 和工程路径是否已经准备好。"""
+    """检查任务产物、画面、配音和整幕字幕是否对齐。"""
 
     if state["stage"] == "FAILED":
         return {}
@@ -153,19 +156,22 @@ def validate_demo(state: VideoState) -> dict[str, object]:
     if missing:
         return {
             "stage": "FAILED",
-            "errors": [f"教学版检查失败，缺少：{', '.join(missing)}"],
+            "errors": [f"有声工程检查失败，缺少：{', '.join(missing)}"],
         }
     try:
         paths = resolve_run_paths(state["run_id"])
         if state["audio_manifest_path"] != str(paths.audio_manifest):
             raise ValueError("状态中的音频清单不属于当前任务")
-        manifest = load_audio_manifest(paths)
-        validate_manifest_against_spec(manifest, load_video_spec(paths))
-        expected_paths = [str(paths.root / scene.audio_path) for scene in manifest.scenes]
+        if state["project_path"] != str(paths.video_project):
+            raise ValueError("状态中的视频工程不属于当前任务")
+        summary = validate_video_project(paths)
+        expected_paths = [str(paths.audio_root / f"{scene_id}.wav") for scene_id in summary.scene_ids]
         if state["audio_paths"] != expected_paths:
             raise ValueError("状态中的音频路径与当前任务的清单不一致")
+        if state.get("timeline_duration_seconds") != summary.duration_seconds:
+            raise ValueError("状态中的时间轴总时长与工程不一致")
     except (OSError, ValueError) as error:
-        return {"stage": "FAILED", "errors": [f"音频产物检查失败：{error}"]}
+        return {"stage": "FAILED", "errors": [f"有声工程检查失败：{error}"]}
     return {"stage": "VALIDATING"}
 
 
@@ -174,7 +180,7 @@ def route_after_validation(state: VideoState) -> str:
 
     if state["stage"] == "FAILED" or state["errors"]:
         return "fail_demo"
-    return "render_demo"
+    return "mark_local_preview_ready"
 
 
 def fail_demo(state: VideoState) -> dict[str, object]:
@@ -199,7 +205,7 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     builder.add_node("begin_project_build", begin_project_build)
     builder.add_node("build_project", build_video_project)
     builder.add_node("validate_demo", validate_demo)
-    builder.add_node("render_demo", render_demo)
+    builder.add_node("mark_local_preview_ready", mark_local_preview_ready)
     builder.add_node("complete_demo", complete_demo)
     builder.add_node("fail_demo", fail_demo)
     builder.add_node("save_project_state", save_project_state)
@@ -227,9 +233,9 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     builder.add_conditional_edges(
         "validate_demo",
         route_after_validation,
-        {"render_demo": "render_demo", "fail_demo": "fail_demo"},
+        {"mark_local_preview_ready": "mark_local_preview_ready", "fail_demo": "fail_demo"},
     )
-    builder.add_edge("render_demo", "complete_demo")
+    builder.add_edge("mark_local_preview_ready", "complete_demo")
     builder.add_edge("complete_demo", "save_project_state")
     builder.add_edge("fail_demo", "save_project_state")
     builder.add_edge("save_project_state", END)

@@ -147,29 +147,3 @@ def save_demo_video_spec(state: VideoState) -> dict[str, object]:
             "stage": "FAILED",
             "errors": [f"保存教学版 video-spec.md 失败：{error}"],
         }
-
-
-def render_demo(state: VideoState) -> dict[str, object]:
-    """创建文本预览占位文件，模拟渲染完成后的输出路径。"""
-
-    if state.get("stage") == "FAILED":
-        return {}
-
-    try:
-        preview_path = resolve_run_paths(state["run_id"]).preview
-        content = (
-            "本文件是本节的渲染占位产物，不是真实视频。\n"
-            f"VideoSpec：{state.get('video_spec_path')}\n"
-        )
-        changed = _write_if_changed(preview_path, content)
-        action = "写入" if changed else "内容未变化，跳过写入"
-        print(f"[storage] {action}渲染预览：{preview_path}")
-        return {
-            "stage": "RENDERING",
-            "output_path": str(preview_path),
-        }
-    except (KeyError, OSError, ValueError) as error:
-        return {
-            "stage": "FAILED",
-            "errors": [f"创建渲染预览失败：{error}"],
-        }

@@ -273,6 +273,9 @@ export default function App() {
               {workflow.project_path && (
                 <div><dt>视频工程</dt><dd><code>{workflow.project_path}</code></dd></div>
               )}
+              {workflow.stage === "COMPLETED" && workflow.timeline_duration_seconds != null && (
+                <div><dt>时间轴总时长</dt><dd>{workflow.timeline_duration_seconds} 秒</dd></div>
+              )}
             </dl>
           </section>
         )}

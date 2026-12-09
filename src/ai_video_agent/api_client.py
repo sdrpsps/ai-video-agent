@@ -164,6 +164,8 @@ def main() -> None:
         for path in audio_paths:
             print(f"逐幕音频：{path}")
     print(f"视频工程：{result.get('project_path')}")
+    if isinstance(duration := result.get("timeline_duration_seconds"), (int, float)):
+        print(f"时间轴总时长：{duration:g} 秒")
 
 
 if __name__ == "__main__":
