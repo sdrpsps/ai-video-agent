@@ -1,6 +1,6 @@
 from typing import Literal, TypedDict
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Stage = Literal[
     "RECEIVED",
@@ -24,7 +24,7 @@ class VideoState(TypedDict):
     script: str
     script_path: str | None
     project_state_path: str | None
-    design_source: Literal["default", "custom"]
+    design_source: Literal["pending", "default", "custom"]
     video_spec_path: str | None
     project_path: str | None
     output_path: str | None
@@ -39,15 +39,10 @@ class CourseReview(BaseModel):
     keyword_count: int = Field(ge=0, description="关键词出现次数")
 
 
-class VideoRequest(BaseModel):
-    """进入视频工作流前，用户必须提供最小输入。"""
+class ScriptInput(BaseModel):
+    """视频工作流共用的口播稿输入。"""
 
     script: str = Field(min_length=1, max_length=20_000, description="视频脚本内容")
-
-    design_source: Literal["default", "custom"] = Field(
-        default="default",
-        description="视频设计来源，'default'表示使用默认设计，'custom'表示使用自定义设计",
-    )
 
     @field_validator("script")
     @classmethod
@@ -57,6 +52,35 @@ class VideoRequest(BaseModel):
         if not value:
             raise ValueError("口播稿不能只有空白字符")
         return value
+
+
+class VideoRequest(ScriptInput):
+    """包含已确定设计来源的视频请求。"""
+
+    design_source: Literal["default", "custom"] = Field(
+        default="default",
+        description="视频设计来源，'default'表示使用默认设计，'custom'表示使用自定义设计",
+    )
+
+
+class VideoWorkflowInput(ScriptInput):
+    """首次运行的公开输入。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class DesignChoiceOption(BaseModel):
+    value: Literal["default", "custom"]
+    label: str
+    description: str
+
+
+class DesignInterruptPayload(BaseModel):
+    kind: Literal["design_choice"] = "design_choice"
+    version: Literal[1] = 1
+    question: str
+    options: list[DesignChoiceOption] = Field(min_length=2, max_length=2)
+    instruction: str
 
 
 class VideoScene(BaseModel):

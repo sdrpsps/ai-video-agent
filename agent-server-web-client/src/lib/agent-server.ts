@@ -1,5 +1,6 @@
 export const STAGES = [
   ["RECEIVED", "接收任务"],
+  ["WAITING_FOR_DESIGN", "等待设计选择"],
   ["DESIGN_READY", "准备设计"],
   ["SPEC_READY", "生成分镜"],
   ["BUILDING", "构建视频工程"],
@@ -13,10 +14,27 @@ type Stage = (typeof STAGES)[number][0] | "FAILED";
 
 export type WorkflowState = {
   stage?: Stage;
+  thread_id?: string | null;
   run_id?: string | null;
-  project_path?: string | null;
-  scene_count?: number;
   errors?: string[];
+};
+
+type DesignOption = {
+  value: "default" | "custom";
+  label: string;
+  description: string;
+};
+
+export type DesignPrompt = {
+  kind: "design_choice";
+  version: 1;
+  question: string;
+  options: DesignOption[];
+};
+
+type ThreadState = {
+  values?: WorkflowState;
+  interrupts?: { value: unknown }[];
 };
 
 function parseEvent(block: string): { event: string; data: unknown } | null {
@@ -50,20 +68,33 @@ function errorMessage(data: unknown): string | undefined {
   }
 }
 
-export async function streamVideoWorkflow(
-  script: string,
-  onState: (state: WorkflowState) => void,
-): Promise<WorkflowState> {
-  const response = await fetch("/agent-api/runs/stream", {
+function isDesignOption(value: unknown): value is DesignOption {
+  return (
+    typeof value === "object" && value !== null &&
+    "value" in value && (value.value === "default" || value.value === "custom") &&
+    "label" in value && typeof value.label === "string" &&
+    "description" in value && typeof value.description === "string"
+  );
+}
+
+function isDesignPrompt(value: unknown): value is DesignPrompt {
+  return (
+    typeof value === "object" && value !== null &&
+    "kind" in value && value.kind === "design_choice" &&
+    "version" in value && value.version === 1 &&
+    "question" in value && typeof value.question === "string" &&
+    "options" in value && Array.isArray(value.options) &&
+    value.options.length === 2 && value.options.every(isDesignOption)
+  );
+}
+
+async function requestAgentServer(path: string, body?: object): Promise<Response> {
+  const options: RequestInit | undefined = body && {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      assistant_id: __AGENT_SERVER_GRAPH_ID__,
-      input: { script, design_source: "default" },
-      stream_mode: "values",
-      on_disconnect: "continue",
-    }),
-  }).catch(() => {
+    body: JSON.stringify(body),
+  };
+  const response = await fetch(`/agent-api${path}`, options).catch(() => {
     throw new Error("无法连接 Agent Server，请确认服务已启动。");
   });
 
@@ -74,13 +105,34 @@ export async function streamVideoWorkflow(
         `Agent Server 请求失败（HTTP ${response.status}），请查看服务终端。`,
     );
   }
+  return response;
+}
+
+export async function streamVideoWorkflow(
+  script: string,
+  onState: (state: WorkflowState) => void,
+): Promise<DesignPrompt> {
+  const threadResponse = await requestAgentServer("/threads", {
+    metadata: {
+      graph_id: __AGENT_SERVER_GRAPH_ID__,
+      __name__: "视频设计选择",
+    },
+  });
+  const thread = (await threadResponse.json()) as { thread_id?: string };
+  if (!thread.thread_id) throw new Error("Agent Server 没有返回 Thread ID。");
+
+  const threadPath = `/threads/${encodeURIComponent(thread.thread_id)}`;
+  const response = await requestAgentServer(`${threadPath}/runs/stream`, {
+    assistant_id: __AGENT_SERVER_GRAPH_ID__,
+    input: { script },
+    stream_mode: "values",
+    on_disconnect: "continue",
+  });
   if (!response.body) throw new Error("Agent Server 没有返回事件流。");
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let finalState: WorkflowState = {};
-
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -96,8 +148,7 @@ export async function streamVideoWorkflow(
           throw new Error(errorMessage(event.data) ?? "Agent Server 执行任务失败。");
         }
         if (event?.event === "values" && event.data && typeof event.data === "object") {
-          finalState = event.data as WorkflowState;
-          onState(finalState);
+          onState(event.data as WorkflowState);
         }
       }
 
@@ -107,8 +158,17 @@ export async function streamVideoWorkflow(
     reader.releaseLock();
   }
 
-  if (finalState.stage !== "COMPLETED" && finalState.stage !== "FAILED") {
-    throw new Error("事件流已结束，Agent Server 没有返回最终状态。");
+  const stateResponse = await requestAgentServer(`${threadPath}/state`);
+  const threadState = (await stateResponse.json()) as ThreadState;
+  const state = threadState.values;
+  if (state) onState(state);
+  if (state?.stage === "FAILED") {
+    throw new Error(state.errors?.join("\n") || "任务执行失败，请查看 Agent Server 终端。");
   }
-  return finalState;
+  if (state?.stage !== "WAITING_FOR_DESIGN") {
+    throw new Error("工作流没有停在设计选择阶段。");
+  }
+  const prompt = threadState.interrupts?.map((item) => item.value).find(isDesignPrompt);
+  if (!prompt) throw new Error("Agent Server 没有返回有效的设计选项。");
+  return prompt;
 }

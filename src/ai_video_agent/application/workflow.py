@@ -1,11 +1,18 @@
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Checkpointer, interrupt
 
 from ai_video_agent.agents.video_spec_agent import generate_video_spec
 from ai_video_agent.application.project_nodes import (
     begin_project_build,
     build_video_project,
 )
-from ai_video_agent.domain.schemas import VideoRequest, VideoState
+from ai_video_agent.domain.schemas import (
+    DesignChoiceOption,
+    DesignInterruptPayload,
+    VideoState,
+    VideoWorkflowInput,
+)
 from ai_video_agent.infrastructure.run_workspace import prepare_run_workspace
 from ai_video_agent.infrastructure.storage import (
     render_demo,
@@ -14,13 +21,31 @@ from ai_video_agent.infrastructure.storage import (
 )
 
 
-def initialize_run(request: VideoRequest) -> VideoState:
+DESIGN_CHOICE = DesignInterruptPayload(
+    question="你想怎样设计这个视频？",
+    options=[
+        DesignChoiceOption(
+            value="default",
+            label="使用默认设计",
+            description="采用预设的配色、字体和版式。",
+        ),
+        DesignChoiceOption(
+            value="custom",
+            label="自定义设计",
+            description="调整配色、字体和版式。",
+        ),
+    ],
+    instruction="请选择一种设计方式。",
+)
+
+
+def initialize_run(request: VideoWorkflowInput, config: RunnableConfig) -> VideoState:
     """为 CLI 和 Agent Server 提交的请求初始化状态及产物目录。"""
     state: VideoState = {
         "thread_id": None,
         "run_id": None,
         "script": request.script,
-        "design_source": request.design_source,
+        "design_source": "pending",
         "video_spec_path": None,
         "script_path": None,
         "project_state_path": None,
@@ -31,21 +56,43 @@ def initialize_run(request: VideoRequest) -> VideoState:
         "errors": [],
     }
     try:
+        thread_id = config.get("configurable", {}).get("thread_id")
+        if not isinstance(thread_id, str) or not thread_id:
+            raise ValueError("运行配置中缺少 Thread ID")
+        state["thread_id"] = thread_id
         state["run_id"] = prepare_run_workspace()
     except (OSError, ValueError) as error:
         state["stage"] = "FAILED"
-        state["errors"] = [f"创建独立运行目录失败：{error}"]
+        state["errors"] = [f"初始化任务失败：{error}"]
     return state
 
 
-def route_after_initialization(state: VideoState) -> str:
-    return END if state["stage"] == "FAILED" else "save_script"
+def has_failed(state: VideoState) -> bool:
+    return state["stage"] == "FAILED"
+
+
+def mark_waiting_for_design(state: VideoState) -> dict[str, object]:
+    if has_failed(state):
+        return {}
+    return {"stage": "WAITING_FOR_DESIGN"}
+
+
+def request_design_choice(_state: VideoState) -> dict[str, object]:
+    """暂停工作流，并向客户端提供设计选项。"""
+    # 本节只实现暂停，后续再处理 interrupt 返回的答案。
+    interrupt(DESIGN_CHOICE.model_dump(mode="json"))
+    return {}
 
 
 def prepare_design(state: VideoState) -> dict[str, object]:
     """假节点：表示设计已经准备好了。"""
     if state["stage"] == "FAILED":
         return {}
+    if state["design_source"] == "pending":
+        return {
+            "stage": "FAILED",
+            "errors": ["尚未确认设计选择，无法生成 VideoSpec。"],
+        }
     return {"stage": "DESIGN_READY"}
 
 
@@ -90,13 +137,16 @@ def fail_demo(state: VideoState) -> dict[str, object]:
     return {"stage": "FAILED"}
 
 
-def build_demo_graph():
-    """创建线性的状态图"""
-    builder = StateGraph(VideoState, input_schema=VideoRequest)
+def build_demo_graph(*, checkpointer: Checkpointer = None):
+    """创建支持在设计选择处暂停的状态图。"""
+    builder = StateGraph(VideoState, input_schema=VideoWorkflowInput)
 
     # 节点
     builder.add_node("initialize_run", initialize_run)
     builder.add_node("save_script", save_script_artifact)
+    builder.add_node("mark_waiting_for_design", mark_waiting_for_design)
+    builder.add_node("save_waiting_state", save_project_state)
+    builder.add_node("request_design_choice", request_design_choice)
     builder.add_node("prepare_design", prepare_design)
     builder.add_node("save_video_spec", generate_video_spec)
     builder.add_node("begin_project_build", begin_project_build)
@@ -111,10 +161,17 @@ def build_demo_graph():
     builder.add_edge(START, "initialize_run")
     builder.add_conditional_edges(
         "initialize_run",
-        route_after_initialization,
-        {"save_script": "save_script", END: END},
+        has_failed,
+        {True: END, False: "save_script"},
     )
-    builder.add_edge("save_script", "prepare_design")
+    builder.add_edge("save_script", "mark_waiting_for_design")
+    builder.add_edge("mark_waiting_for_design", "save_waiting_state")
+    builder.add_conditional_edges(
+        "save_waiting_state",
+        has_failed,
+        {True: END, False: "request_design_choice"},
+    )
+    builder.add_edge("request_design_choice", "prepare_design")
     builder.add_edge("prepare_design", "save_video_spec")
     builder.add_edge("save_video_spec", "begin_project_build")
     builder.add_edge("begin_project_build", "build_project")
@@ -129,4 +186,4 @@ def build_demo_graph():
     builder.add_edge("fail_demo", "save_project_state")
     builder.add_edge("save_project_state", END)
 
-    return builder.compile()
+    return builder.compile(checkpointer=checkpointer)

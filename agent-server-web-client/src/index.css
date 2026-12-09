@@ -279,6 +279,32 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 
+.script-panel[data-waiting="true"] textarea {
+  min-height: 150px;
+}
+
+.design-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.design-options li {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #edf2e9;
+}
+
+.design-options p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 @media (max-width: 720px) {
   .topbar-inner, .workspace {
     width: calc(100% - 32px);
