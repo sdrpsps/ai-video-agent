@@ -16,8 +16,15 @@ export type WorkflowState = {
   stage?: Stage;
   thread_id?: string | null;
   run_id?: string | null;
+  design_path?: string | null;
+  video_spec_path?: string | null;
+  project_path?: string | null;
   errors?: string[];
 };
+
+export type DesignChoice =
+  | { design_source: "default" }
+  | { design_source: "custom"; design_markdown: string };
 
 type DesignOption = {
   value: "default" | "custom";
@@ -108,25 +115,28 @@ async function requestAgentServer(path: string, body?: object): Promise<Response
   return response;
 }
 
-export async function streamVideoWorkflow(
-  script: string,
-  onState: (state: WorkflowState) => void,
-): Promise<DesignPrompt> {
-  const threadResponse = await requestAgentServer("/threads", {
-    metadata: {
-      graph_id: __AGENT_SERVER_GRAPH_ID__,
-      __name__: "视频设计选择",
-    },
-  });
-  const thread = (await threadResponse.json()) as { thread_id?: string };
-  if (!thread.thread_id) throw new Error("Agent Server 没有返回 Thread ID。");
+type RunInput = { input: { script: string } } | { command: { resume: DesignChoice } };
 
-  const threadPath = `/threads/${encodeURIComponent(thread.thread_id)}`;
+async function readThreadState(threadPath: string): Promise<ThreadState> {
+  const response = await requestAgentServer(`${threadPath}/state`);
+  return (await response.json()) as ThreadState;
+}
+
+function getDesignPrompt(state: ThreadState): DesignPrompt | undefined {
+  return state.interrupts?.map((item) => item.value).find(isDesignPrompt);
+}
+
+async function streamRun(
+  threadPath: string,
+  input: RunInput,
+  onState: (state: WorkflowState) => void,
+): Promise<ThreadState> {
   const response = await requestAgentServer(`${threadPath}/runs/stream`, {
     assistant_id: __AGENT_SERVER_GRAPH_ID__,
-    input: { script },
     stream_mode: "values",
     on_disconnect: "continue",
+    multitask_strategy: "reject",
+    ...input,
   });
   if (!response.body) throw new Error("Agent Server 没有返回事件流。");
 
@@ -158,17 +168,60 @@ export async function streamVideoWorkflow(
     reader.releaseLock();
   }
 
-  const stateResponse = await requestAgentServer(`${threadPath}/state`);
-  const threadState = (await stateResponse.json()) as ThreadState;
+  const threadState = await readThreadState(threadPath);
+  if (threadState.values) onState(threadState.values);
+  return threadState;
+}
+
+export async function streamVideoWorkflow(
+  script: string,
+  onState: (state: WorkflowState) => void,
+): Promise<{ threadId: string; runId: string; prompt: DesignPrompt }> {
+  const threadResponse = await requestAgentServer("/threads", {
+    metadata: {
+      graph_id: __AGENT_SERVER_GRAPH_ID__,
+      __name__: "视频生成",
+    },
+  });
+  const thread = (await threadResponse.json()) as { thread_id?: string };
+  if (!thread.thread_id) throw new Error("Agent Server 没有返回 Thread ID。");
+
+  const threadPath = `/threads/${encodeURIComponent(thread.thread_id)}`;
+  const threadState = await streamRun(threadPath, { input: { script } }, onState);
   const state = threadState.values;
-  if (state) onState(state);
   if (state?.stage === "FAILED") {
     throw new Error(state.errors?.join("\n") || "任务执行失败，请查看 Agent Server 终端。");
   }
-  if (state?.stage !== "WAITING_FOR_DESIGN") {
+  if (state?.stage !== "WAITING_FOR_DESIGN" || !state.run_id) {
     throw new Error("工作流没有停在设计选择阶段。");
   }
-  const prompt = threadState.interrupts?.map((item) => item.value).find(isDesignPrompt);
+  const prompt = getDesignPrompt(threadState);
   if (!prompt) throw new Error("Agent Server 没有返回有效的设计选项。");
-  return prompt;
+  return { threadId: thread.thread_id, runId: state.run_id, prompt };
+}
+
+export async function resumeVideoWorkflow(
+  threadId: string,
+  runId: string,
+  choice: DesignChoice,
+  onState: (state: WorkflowState) => void,
+): Promise<WorkflowState> {
+  const threadPath = `/threads/${encodeURIComponent(threadId)}`;
+  const checkpoint = await readThreadState(threadPath);
+  let state = checkpoint.values;
+  if (state?.run_id !== runId) throw new Error("该 Thread 的任务已变更。");
+
+  if (state.stage === "WAITING_FOR_DESIGN" && getDesignPrompt(checkpoint)) {
+    const resumed = await streamRun(threadPath, { command: { resume: choice } }, onState);
+    state = resumed.values;
+  }
+
+  if (state?.run_id !== runId || state.thread_id !== threadId) {
+    throw new Error("恢复后的任务与暂停的任务不一致。");
+  }
+  if (state.stage !== "COMPLETED" && state.stage !== "FAILED") {
+    throw new Error("任务尚未完成，可以稍后重新查看进度。");
+  }
+  onState(state);
+  return state;
 }

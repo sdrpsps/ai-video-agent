@@ -16,9 +16,14 @@ make dev
 uv run ai-video-client --script "这里输入最终口播稿"
 ```
 
-CLI 会实时输出阶段。任务在 `WAITING_FOR_DESIGN` 暂停时会显示设计选项、Thread ID、业务 Run ID 和 Checkpoint ID。保留 Thread ID，供后续恢复该任务。
+CLI 会创建 Thread，在 `WAITING_FOR_DESIGN` 暂停后提交设计选择，并在同一个 Thread 上继续生成。省略设计参数会采用默认设计。
 
-`uv run ai-video-agent` 可直接在本地演示暂停，Checkpoint 保存在当前进程内。
+```sh
+uv run ai-video-client --design-source custom --design-file data/custom-design-example.md
+uv run ai-video-client --thread-id "$THREAD_ID" --design-source default
+```
+
+第二条命令用来恢复已有的等待任务，`THREAD_ID` 取自该任务的输出。`uv run ai-video-agent` 可直接演示暂停、恢复和写入 `design.md`。演示停在设计准备完成的阶段。
 
 重建已经生成过 VideoSpec 的任务时，使用它的业务 Run ID。
 
@@ -36,4 +41,6 @@ npm run dev
 
 打开 `http://localhost:5173`。Vite 将网页请求代理到 Agent Server。CLI 和 Vite 都从项目根目录的 `.env` 读取 `AGENT_SERVER_URL` 和 `AGENT_SERVER_GRAPH_ID`，默认连接 `http://127.0.0.1:2024` 上的 `video_workflow`。
 
-每次提交都会创建独立的 Thread，先将 `script.md` 和 `project-state.json` 保存到 `var/runs/<业务 Run ID>/`，然后暂停。网页在暂停后展示设计选项和 Thread ID。本节的客户端只展示选项。
+每次提交都会创建独立的 Thread，先将 `script.md` 和 `project-state.json` 保存到 `var/runs/<业务 Run ID>/`。选择默认或自定义设计并确认后，工作流会在相同目录写入 `design.md`，继续生成分镜和视频工程。
+
+自定义 Markdown 支持 `Canvas.safe_area`、`Colors`、`Typography` 和 `Motion` 中的字段，只需填写要覆盖的项。画幅和帧率固定为 `9:16` 和 `30 fps`。可参照 [默认设计](data/default-design.md) 和 [自定义示例](data/custom-design-example.md)。

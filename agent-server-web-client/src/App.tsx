@@ -1,7 +1,9 @@
 import { type FormEvent, useEffect, useState } from "react";
 import {
   STAGES,
+  resumeVideoWorkflow,
   streamVideoWorkflow,
+  type DesignChoice,
   type DesignPrompt,
   type WorkflowState,
 } from "./lib/agent-server";
@@ -11,8 +13,10 @@ const SAMPLE_SCRIPT =
   "蓝光比红光更容易被散射，所以白天的天空看起来偏蓝。" +
   "到了傍晚，阳光穿过更厚的大气层，剩下的红光和橙光让晚霞呈现出温暖的颜色。";
 const MAX_SCRIPT_LENGTH = 20_000;
+const CUSTOM_DESIGN_EXAMPLE = "## Colors\n- primary: #EA580C\n";
 
-type Status = "idle" | "running" | "waiting" | "failed";
+type Status = "idle" | "running" | "waiting" | "completed" | "failed";
+type PausedTask = { threadId: string; runId: string; prompt: DesignPrompt };
 
 function formatElapsed(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
@@ -25,16 +29,23 @@ export default function App() {
   const [elapsed, setElapsed] = useState(0);
   const [stageIndex, setStageIndex] = useState(-1);
   const [workflow, setWorkflow] = useState<WorkflowState>({});
-  const [designPrompt, setDesignPrompt] = useState<DesignPrompt | null>(null);
+  const [pausedTask, setPausedTask] = useState<PausedTask | null>(null);
+  const [designSource, setDesignSource] = useState<DesignChoice["design_source"]>("default");
+  const [customDesign, setCustomDesign] = useState(CUSTOM_DESIGN_EXAMPLE);
   const [error, setError] = useState("");
   const running = status === "running";
   const waiting = status === "waiting";
+  const draftLocked = running || pausedTask !== null;
 
   useEffect(() => {
     if (!running) return;
     const start = Date.now();
+    let previous = 0;
     const timer = window.setInterval(() => {
-      setElapsed(Math.floor((Date.now() - start) / 1_000));
+      const seconds = Math.floor((Date.now() - start) / 1_000);
+      const increment = seconds - previous;
+      previous = seconds;
+      if (increment > 0) setElapsed((elapsed) => elapsed + increment);
     }, 250);
     return () => window.clearInterval(timer);
   }, [running]);
@@ -43,7 +54,9 @@ export default function App() {
     setElapsed(0);
     setStageIndex(-1);
     setWorkflow({});
-    setDesignPrompt(null);
+    setPausedTask(null);
+    setDesignSource("default");
+    setCustomDesign(CUSTOM_DESIGN_EXAMPLE);
     setError("");
   }
 
@@ -53,25 +66,54 @@ export default function App() {
     setStatus("idle");
   }
 
+  function updateProgress(state: WorkflowState) {
+    setWorkflow(state);
+    const index = STAGES.findIndex(([stage]) => stage === state.stage);
+    if (index >= 0) setStageIndex(index);
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = script.trim();
-    if (running || waiting || !text) return;
+    if (draftLocked || !text) return;
 
     resetProgress();
     setStatus("running");
 
     try {
-      const prompt = await streamVideoWorkflow(text, (state) => {
-        setWorkflow(state);
-        const index = STAGES.findIndex(([stage]) => stage === state.stage);
-        if (index >= 0) setStageIndex(index);
-      });
-      setDesignPrompt(prompt);
+      setPausedTask(await streamVideoWorkflow(text, updateProgress));
       setStatus("waiting");
     } catch (error) {
       setError(error instanceof Error ? error.message : "任务提交失败。");
       setStatus("failed");
+    }
+  }
+
+  async function submitDesign() {
+    if (!waiting || !pausedTask) return;
+    const markdown = customDesign.trim();
+    if (designSource === "custom" && !markdown) {
+      setError("请填写自定义设计 Markdown。");
+      return;
+    }
+    const choice: DesignChoice = designSource === "custom"
+      ? { design_source: "custom", design_markdown: markdown }
+      : { design_source: "default" };
+    setError("");
+    setStatus("running");
+    try {
+      const result = await resumeVideoWorkflow(
+        pausedTask.threadId, pausedTask.runId, choice, updateProgress,
+      );
+      if (result.stage === "FAILED") {
+        setError(result.errors?.join("\n") || "任务执行失败，请查看 Agent Server 终端。");
+        setStatus("failed");
+      } else {
+        setStatus("completed");
+      }
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "提交设计选择失败。");
+      setStatus("waiting");
     }
   }
 
@@ -101,7 +143,7 @@ export default function App() {
               <button
                 type="button"
                 className="text-button"
-                disabled={running || waiting}
+                disabled={draftLocked}
                 onClick={() => setScript(SAMPLE_SCRIPT)}
               >
                 填入示例
@@ -113,33 +155,65 @@ export default function App() {
               onChange={(event) => setScript(event.target.value)}
               placeholder="粘贴或输入已经定稿的口播内容…"
               maxLength={MAX_SCRIPT_LENGTH}
-              readOnly={running || waiting}
+              readOnly={draftLocked}
               required
             />
-            {waiting && designPrompt && (
-              <section aria-labelledby="design-title">
-                <h2 id="design-title">{designPrompt.question}</h2>
-                <ul className="design-options">
-                  {designPrompt.options.map((option) => (
-                    <li key={option.value}>
-                      <strong>{option.label}</strong>
-                      <p>{option.description}</p>
-                    </li>
+            {waiting && pausedTask && (
+              <fieldset className="design-fields">
+                <legend>{pausedTask.prompt.question}</legend>
+                <div className="design-options">
+                  {pausedTask.prompt.options.map((option) => (
+                    <label className="design-option" key={option.value}>
+                      <input
+                        type="radio"
+                        name="design-source"
+                        value={option.value}
+                        checked={designSource === option.value}
+                        onChange={() => {
+                          setDesignSource(option.value);
+                          setError("");
+                        }}
+                      />
+                      <span>
+                        <strong>{option.label}</strong>
+                        <span className="option-description">{option.description}</span>
+                      </span>
+                    </label>
                   ))}
-                </ul>
-              </section>
+                </div>
+                {designSource === "custom" && (
+                  <div className="custom-design">
+                    <label htmlFor="custom-design">自定义设计 Markdown</label>
+                    <textarea
+                      id="custom-design"
+                      value={customDesign}
+                      onChange={(event) => setCustomDesign(event.target.value)}
+                      maxLength={4_000}
+                      aria-describedby="design-hint"
+                    />
+                    <small id="design-hint">只填写要修改的字段，其余字段沿用默认设计。</small>
+                  </div>
+                )}
+              </fieldset>
             )}
             <div className="script-actions">
               <p className="script-count">{script.length.toLocaleString("zh-CN")} / 20,000 字</p>
-              {waiting ? (
-                <button key="new-task" type="button" className="submit-button" onClick={startNewTask}>
-                  新任务
-                </button>
-              ) : (
-                <button key="submit" type="submit" className="submit-button" disabled={running || !script.trim()}>
-                  {running ? "提交中…" : "提交口播稿"}
-                </button>
-              )}
+              <div className="action-buttons">
+                {!running && pausedTask && (
+                  <button type="button" className="text-button" onClick={startNewTask}>
+                    新任务
+                  </button>
+                )}
+                {waiting ? (
+                  <button key="resume" type="button" className="submit-button" onClick={submitDesign}>
+                    确认设计并继续生成
+                  </button>
+                ) : (!pausedTask || running) && (
+                  <button key="submit" type="submit" className="submit-button" disabled={running || !script.trim()}>
+                    {running ? pausedTask ? "生成中…" : "提交中…" : "提交口播稿"}
+                  </button>
+                )}
+              </div>
             </div>
             {error && (
               <p className="error" role="alert">{error}</p>
@@ -176,6 +250,15 @@ export default function App() {
               <div><dt>业务 Run ID</dt><dd><code>{workflow.run_id}</code></dd></div>
               {workflow.thread_id && (
                 <div><dt>Thread ID</dt><dd><code>{workflow.thread_id}</code></dd></div>
+              )}
+              {workflow.design_path && (
+                <div><dt>设计文件</dt><dd><code>{workflow.design_path}</code></dd></div>
+              )}
+              {workflow.video_spec_path && (
+                <div><dt>分镜文件</dt><dd><code>{workflow.video_spec_path}</code></dd></div>
+              )}
+              {workflow.project_path && (
+                <div><dt>视频工程</dt><dd><code>{workflow.project_path}</code></dd></div>
               )}
             </dl>
           </section>

@@ -1,8 +1,12 @@
 import json
 from pathlib import Path
 
+from ai_video_agent.config.settings import PROJECT_ROOT
+from ai_video_agent.domain.design_choice import DesignChoiceResponse, resolve_design
 from ai_video_agent.domain.schemas import VideoSpec, VideoState
-from ai_video_agent.infrastructure.run_workspace import resolve_run_paths
+from ai_video_agent.infrastructure.run_workspace import RunPaths, resolve_run_paths
+
+DEFAULT_DESIGN_PATH = PROJECT_ROOT / "data" / "default-design.md"
 
 
 def _write_if_changed(path: Path, content: str) -> bool:
@@ -52,6 +56,16 @@ def save_project_state(state: VideoState) -> dict[str, object]:
             "stage": "FAILED",
             "errors": [*state["errors"], f"保存 project-state.json 失败: {error}"],
         }
+
+
+def save_design_artifact(paths: RunPaths, choice: DesignChoiceResponse) -> str:
+    """解析完整设计并保存到当前任务目录。"""
+    default_markdown = DEFAULT_DESIGN_PATH.read_text(encoding="utf-8")
+    markdown = resolve_design(default_markdown, choice)
+    changed = _write_if_changed(paths.design, markdown)
+    action = "写入" if changed else "内容没有变化，跳过写入"
+    print(f"[storage] {action}，{paths.design}")
+    return str(paths.design)
 
 
 def save_video_spec_artifact(

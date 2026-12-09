@@ -25,6 +25,8 @@ class VideoState(TypedDict):
     script_path: str | None
     project_state_path: str | None
     design_source: Literal["pending", "default", "custom"]
+    custom_design_markdown: str | None
+    design_path: str | None
     video_spec_path: str | None
     project_path: str | None
     output_path: str | None
@@ -81,6 +83,7 @@ class DesignInterruptPayload(BaseModel):
     question: str
     options: list[DesignChoiceOption] = Field(min_length=2, max_length=2)
     instruction: str
+    response_schema: dict[str, object] | None = None
 
 
 class VideoScene(BaseModel):

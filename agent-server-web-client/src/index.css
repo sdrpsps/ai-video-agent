@@ -279,8 +279,20 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 
-.script-panel[data-waiting="true"] textarea {
+.script-panel[data-waiting="true"] #script {
   min-height: 150px;
+}
+
+.design-fields {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.design-fields legend {
+  padding: 0;
+  font-weight: 650;
 }
 
 .design-options {
@@ -292,17 +304,55 @@ textarea::placeholder {
   list-style: none;
 }
 
-.design-options li {
+.design-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #edf2e9;
+  cursor: pointer;
 }
 
-.design-options p {
+.design-option input {
   margin: 4px 0 0;
+  accent-color: var(--green);
+}
+
+.design-option:has(input:checked) {
+  border-color: #38795c;
+}
+
+.option-description {
+  display: block;
+  margin-top: 4px;
   color: var(--muted);
   font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.custom-design {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.custom-design textarea {
+  min-height: 120px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.875rem;
+}
+
+.custom-design small {
+  color: var(--muted);
+}
+
+.action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
 @media (max-width: 720px) {

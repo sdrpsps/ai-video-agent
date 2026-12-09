@@ -1,6 +1,6 @@
 ---
 name: video-project
-description: 根据工作目录中的完整 video-spec.md，在 video-project 中创建可检查的多场景 HyperFrames 工程。
+description: 根据工作目录中的 video-spec.md 和 design.md，在 video-project 中创建可检查的多场景 HyperFrames 工程。
 ---
 
 # 课程版多场景视频工程生成方法
@@ -10,20 +10,22 @@ description: 根据工作目录中的完整 video-spec.md，在 video-project �
 本 Skill 只负责生成工程文件。不要执行 shell、npm、npx、HyperFrames CLI 或 FFmpeg，
 不要声称已经完成检查、预览或渲染。
 
-`/video-spec.md` 是只读业务契约；只允许修改 `/video-project/`。上一阶段的
+`/video-spec.md` 和 `/design.md` 是只读输入。只允许修改 `/video-project/`。上一阶段的
 `/multiscene-demo/` 只用于理解工程契约，不要复制或修改它。
 
 ## 必须执行的步骤
 
 1. 使用 `write_todos` 列出读取输入、规划时间轴、生成工程、读回检查四个阶段；
-2. 读取完整的 `/video-spec.md`，不得只处理前三幕；
-3. 按 VideoSpec 顺序累计每幕的 `data-start`；
-4. 为每幕创建一个独立 Sub-composition；
-5. 创建顶层 `index.html`，连续挂载全部场景；
-6. 创建配置、npm 脚本和 `build-report.md`；
-7. 读回 `index.html`、`package.json`、`build-report.md` 和每个场景文件；
-8. 确认场景数量、ID、开始时间、时长和总时长与 VideoSpec 一致。
-9. `authoringSkill`应该是固定的自变量`general-video`,不能理解为工程文件夹的名字。完成后读回`hyperframes.json`文件,确认该字段完全一致。
+2. 读取完整的 `/video-spec.md` 和 `/design.md`，处理 VideoSpec 的全部场景。
+3. 在所有场景中应用设计文件的配色、排版、安全区和动效。
+4. 按 VideoSpec 顺序累计每幕的 `data-start`；
+5. 为每幕创建一个独立 Sub-composition；
+6. 创建顶层 `index.html`，连续挂载全部场景；
+7. 创建配置、npm 脚本和 `build-report.md`；
+8. 读回 `index.html`、`package.json`、`build-report.md` 和每个场景文件；
+9. 确认场景数量、ID、开始时间、时长和总时长与 VideoSpec 一致。
+10. 读回 `hyperframes.json`，确认 `authoringSkill` 为 `general-video`。
+11. 检查顶层和所有场景的 `font-family` 均为 `system-ui, sans-serif`。
 
 例如，场景时长依次为 3、5、4 秒时：
 
@@ -127,10 +129,9 @@ output/
 4. 根节点 Composition ID 与文件名一致，并写入本幕 `data-duration`；
 5. 页面必须包含完整 narration，以及 `text_elements` 的每一项；
 6. 画面只使用标题、视觉意图、关键词、口播、场景编号和简单几何装饰；
-7. 使用课程统一设计：背景 `#07111f`、表面 `#12243b`、主文字 `#f5f7fa`、
-   次要文字 `#9fb1c7`、强调色 `#65e6c4`、暖强调色 `#ffcc66`；
-8. 使用 `font-family: system-ui, sans-serif`，不引用未随工程提供的字体；
-9. 上安全区至少 120px，左右至少 72px，下方至少 100px；
+7. 使用 `/design.md` 中的配色和动效参数。
+8. 课程工程使用 `font-family: system-ui, sans-serif`。用字号、字重、间距和版式体现设计文件中的排版意图。
+9. 安全区满足 `/design.md` 的约束；
 10. 每幕只创建一个 `gsap.timeline({ paused: true })`，注册键与场景 ID 一致；
 11. 使用 `fromTo()` 明确动画起点和终点，不调用 `play()`；
 12. 不使用 `Date.now()`、`performance.now()`、无种子的 `Math.random()`、网络读取
@@ -149,6 +150,7 @@ output/
 ## Input
 
 - video-spec.md
+- design.md
 
 ## Scenes
 
@@ -172,7 +174,7 @@ output/
 
 ## 完成条件
 
-- 已读取 `/video-spec.md`；
+- 已读取 `/video-spec.md` 和 `/design.md`，所有场景均使用本次任务的设计参数。
 - 每个场景都有且只有一个同名 Composition；
 - `index.html` 连续挂载全部场景；
 - 总时长等于各幕时长之和；

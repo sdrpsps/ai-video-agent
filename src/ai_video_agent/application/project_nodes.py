@@ -32,6 +32,8 @@ def build_video_project(
         paths = resolve_run_paths(run_id)
         if Path(str(state["video_spec_path"])) != paths.video_spec:
             raise ValueError("状态中的 video_spec_path 不属于当前任务")
+        if state.get("design_path") != str(paths.design) or not paths.design.is_file():
+            raise ValueError("缺少当前任务的设计文件")
 
         summary, _tool_names = generate_video_project(run_id=run_id, config=config)
         expected_scene_count = int(state.get("scene_count", 0))

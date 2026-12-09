@@ -1,6 +1,7 @@
 import json
 
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 from pydantic import ValidationError
 
 from ai_video_agent.application.workflow import build_demo_graph
@@ -8,7 +9,7 @@ from ai_video_agent.domain.schemas import VideoWorkflowInput
 
 
 def main() -> None:
-    """本地演示工作流在设计选择处暂停。"""
+    """本地演示从设计选择处恢复，运行到设计落盘。"""
 
     raw_request = {
         "script": (
@@ -44,3 +45,13 @@ def main() -> None:
     print(f"待继续节点：{', '.join(snapshot.next)}")
     for item in snapshot.interrupts:
         print(json.dumps(item.value, ensure_ascii=False, indent=2))
+
+    resumed = graph.invoke(
+        Command(resume={"design_source": "default"}),
+        config,
+        interrupt_after=["prepare_design"],
+    )
+    if resumed["stage"] != "DESIGN_READY":
+        raise SystemExit("\n".join(resumed["errors"]) or "未能准备设计")
+    print(f"恢复后阶段：{resumed['stage']}")
+    print(f"设计文件：{resumed['design_path']}")
