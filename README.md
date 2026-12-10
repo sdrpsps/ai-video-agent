@@ -48,3 +48,29 @@ npm run dev
 在任务的 `video-project/` 目录执行 `npm run dev`，即可用本地 HyperFrames Studio 打开有声工程。
 
 自定义 Markdown 支持 `Canvas.safe_area`、`Colors`、`Typography` 和 `Motion` 中的字段，只需填写要覆盖的项。画幅和帧率固定为 `9:16` 和 `30 fps`。可参照 [默认设计](data/default-design.md) 和 [自定义示例](data/custom-design-example.md)。
+
+## OpenSandbox 与 Docker
+
+`ai-video-sandbox-check` 连接本机 OpenSandbox Server，由 Server 创建短命 Docker 沙箱。沙箱运行镜像内的固定探测命令，检查 Node.js、HyperFrames、Chromium、FFmpeg 和本地 GSAP 资产，命令结束后销毁沙箱。探测无需视频工程或模型配置。
+
+启动本机 Docker 后，在项目根目录构建镜像并复制 Server 配置。
+
+```sh
+docker build -f docker/sandbox.Dockerfile -t ai-video-hyperframes:1.0.0 .
+cp -n .sandbox.toml.example .sandbox.toml
+```
+
+在 `.sandbox.toml` 的 `[server]` 中设置本机 API Key，并将同一个值填入 `.env` 的 `SANDBOX_API_KEY`。在终端 A 启动 Server。
+
+```sh
+uvx --from opensandbox-server==1.1.1 opensandbox-server --config .sandbox.toml
+```
+
+在终端 B 检查 Server 和 Docker 沙箱的完整生命周期。
+
+```sh
+curl --fail http://127.0.0.1:8080/health
+uv run ai-video-sandbox-check
+```
+
+使用已有 Server 时，在 `.env` 中填写对应的 `SANDBOX_DOMAIN`、`SANDBOX_PROTOCOL` 和 `SANDBOX_API_KEY`，并在该 Server 使用的 Docker 主机上构建课程镜像。沙箱使用 Server 的 `[docker].network_mode` 配置，出站访问由 Docker 网络和宿主机规则决定。

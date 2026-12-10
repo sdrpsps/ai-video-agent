@@ -1,0 +1,51 @@
+# 本机课程环境使用的 OpenSandbox Server 配置。
+# 复制为 .sandbox.toml 后使用；API Key 必须与 .env 中的值一致。
+
+[server]
+host = "127.0.0.1"
+port = 8080
+api_key = "replace-with-your-local-key"
+max_sandbox_timeout_seconds = 3600
+
+[proxy]
+# Docker Desktop 通常不能让宿主机直连容器 bridge IP，因此经 Server 代理。
+resolve_internal = false
+
+[log]
+level = "INFO"
+
+[runtime]
+type = "docker"
+execd_image = "opensandbox/execd:v1.1.0"
+
+[storage]
+# 沙箱通过 SDK 传输必要文件，不开放任意宿主机目录挂载。
+allowed_host_paths = []
+volume_default_size = "1Gi"
+
+[store]
+type = "sqlite"
+path = "~/.opensandbox/opensandbox.db"
+
+[docker]
+network_mode = "bridge"
+port_range_min = 40000
+port_range_max = 60000
+publish_host = "127.0.0.1"
+drop_capabilities = ["AUDIT_WRITE", "MKNOD", "NET_ADMIN", "NET_RAW", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_TIME", "SYS_TTY_CONFIG"]
+no_new_privileges = true
+apparmor_profile = ""
+pids_limit = 512
+seccomp_profile = ""
+
+[ingress]
+mode = "direct"
+
+[egress]
+image = "opensandbox/egress:v1.1.7"
+mode = "dns"
+readiness_timeout_seconds = 30.0
+
+[renew_intent]
+enabled = false
+min_interval_seconds = 60
