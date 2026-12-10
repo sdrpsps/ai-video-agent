@@ -2,6 +2,8 @@ from typing import Literal, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ai_video_agent.domain.video_review import ReviewDecision
+
 Stage = Literal[
     "RECEIVED",
     "WAITING_FOR_DESIGN",
@@ -13,6 +15,9 @@ Stage = Literal[
     "VALIDATING",
     "REVIEWING",
     "REVIEW_READY",
+    "WAITING_FOR_REVIEW",
+    "REVISING",
+    "APPROVED",
     "COMPLETED",
     "FAILED",
 ]
@@ -37,6 +42,9 @@ class VideoState(TypedDict):
     sandbox_review_report_path: str | None
     review_snapshot_paths: list[str]
     preview_vendor_path: str | None
+    review_decision: ReviewDecision | Literal["pending"]
+    review_feedback: str | None
+    review_count: int
     output_path: str | None
     stage: Stage
     scene_count: int

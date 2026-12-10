@@ -25,6 +25,14 @@ uv run ai-video-client --thread-id "$THREAD_ID" --design-source default
 
 第二条命令用来恢复已有的等待任务，`THREAD_ID` 取自该任务的输出。`uv run ai-video-agent` 可直接演示暂停、恢复和写入 `design.md`。演示停在设计准备完成的阶段。
 
+截图生成后，CLI 会打印截图路径并停在审核阶段。查看截图后，在同一 Thread 上任选一种审核决定。
+
+```sh
+uv run ai-video-client --thread-id "$THREAD_ID" --review-decision approve
+uv run ai-video-client --thread-id "$THREAD_ID" --review-decision request_revision \
+  --review-feedback "把第二幕的关键词上移，并增加它与背景的对比度"
+```
+
 重建已经生成过 VideoSpec 的任务时，使用它的业务 Run ID。重建会使用已有音频清单，早期缺少清单的任务会先补生成配音。重建也会通过 OpenSandbox 生成审核截图和本地预览所需的 GSAP。
 
 ```sh
@@ -77,6 +85,8 @@ uv run ai-video-sandbox-check
 
 ### 视频工程审核
 
-设计确认后，工作流生成工程并在本地校验。随后用 SDK 上传工程文件和 WAV，在沙箱中加载镜像自带的 GSAP，运行 `hyperframes snapshot`，下载四张 PNG 和用于 Studio 预览的 `vendor/gsap.min.js`。审核报告位于任务目录的 `reports/sandbox-review.json`，截图位于 `review/`。成功后状态为 `REVIEW_READY`，等待人工审核。
+设计确认后，工作流生成工程并在本地校验。随后用 SDK 上传工程文件和 WAV，在沙箱中加载镜像自带的 GSAP，运行 `hyperframes snapshot`，下载四张 PNG 和用于 Studio 预览的 `vendor/gsap.min.js`。审核报告位于任务目录的 `reports/sandbox-review.json`，截图位于 `review/`。工作流在 `WAITING_FOR_REVIEW` 暂停，网页直接展示四张截图。
+
+通过审核后，任务进入 `APPROVED`。反馈修改需要填写具体的画面意见，最多 2,000 个字符。Agent 在同一任务内修改画面 HTML，沿用分镜、配音和时间轴，校验后用新的沙箱重新截图。课程允许修改一轮，第二次审核只提供通过选项。
 
 审核默认使用 `SANDBOX_REVIEW_NETWORK_POLICY=deny`，需要 Server 的 Docker 网络为 `bridge`。对于使用自定义 Docker 网络且不支持 `networkPolicy` 的 Server，可显式设置 `SANDBOX_REVIEW_NETWORK_POLICY=inherit`。这时出站访问由现有 Docker 网络和宿主机规则决定。

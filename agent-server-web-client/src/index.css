@@ -356,6 +356,41 @@ textarea::placeholder {
   color: var(--muted);
 }
 
+.review-question {
+  color: var(--muted);
+}
+
+.review-frames {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 16px 20px;
+}
+
+.review-frames a {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.review-frames img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: contain;
+}
+
+.review-panel .submit-button {
+  margin-top: 16px;
+}
+
+.review-feedback textarea {
+  width: 100%;
+  min-height: 120px;
+  font-family: inherit;
+}
+
 .action-buttons {
   display: flex;
   flex-wrap: wrap;
@@ -374,6 +409,10 @@ textarea::placeholder {
 
   .workbench {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .review-frames {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .script-panel, .progress-panel, .result {

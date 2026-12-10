@@ -7,6 +7,7 @@ from ai_video_agent.application.audio_nodes import prepare_audio
 from ai_video_agent.application.project_nodes import (
     begin_project_build,
     build_video_project,
+    revise_project,
 )
 from ai_video_agent.domain.design_choice import DesignChoiceResponse
 from ai_video_agent.domain.schemas import (
@@ -14,6 +15,13 @@ from ai_video_agent.domain.schemas import (
     DesignInterruptPayload,
     VideoState,
     VideoWorkflowInput,
+)
+from ai_video_agent.domain.video_review import (
+    MAX_REVISIONS,
+    FinalApprovalResponse,
+    ReviewDecisionOption,
+    ReviewDecisionResponse,
+    ReviewInterruptPayload,
 )
 from ai_video_agent.infrastructure.run_workspace import prepare_run_workspace, resolve_run_paths
 from ai_video_agent.infrastructure.sandbox_review import run_sandbox_review
@@ -44,6 +52,13 @@ DESIGN_CHOICE = DesignInterruptPayload(
     response_schema=DesignChoiceResponse.model_json_schema(),
 )
 
+APPROVE_OPTION = ReviewDecisionOption(
+    value="approve", label="通过审核", description="批准当前版本的视频工程。",
+)
+REVISION_OPTION = ReviewDecisionOption(
+    value="request_revision", label="反馈修改", description="根据具体意见调整画面并重新截图。",
+)
+
 
 def initialize_run(request: VideoWorkflowInput, config: RunnableConfig) -> VideoState:
     """为 CLI 和 Agent Server 提交的请求初始化状态及产物目录。"""
@@ -64,6 +79,9 @@ def initialize_run(request: VideoWorkflowInput, config: RunnableConfig) -> Video
         "sandbox_review_report_path": None,
         "review_snapshot_paths": [],
         "preview_vendor_path": None,
+        "review_decision": "pending",
+        "review_feedback": None,
+        "review_count": 0,
         "output_path": None,
         "stage": "RECEIVED",
         "scene_count": 0,
@@ -177,7 +195,13 @@ def route_after_validation(state: VideoState) -> str:
 def begin_sandbox_review(state: VideoState) -> dict[str, object]:
     if has_failed(state):
         return {}
-    return {"stage": "REVIEWING"}
+    return {
+        "stage": "REVIEWING",
+        "sandbox_review_report_path": None,
+        "review_snapshot_paths": [],
+        "preview_vendor_path": None,
+        "review_decision": "pending",
+    }
 
 
 def sandbox_review(state: VideoState) -> dict[str, object]:
@@ -208,14 +232,72 @@ def sandbox_review(state: VideoState) -> dict[str, object]:
     }
 
 
+def mark_waiting_for_review(state: VideoState) -> dict[str, object]:
+    if has_failed(state):
+        return {}
+    return {"stage": "WAITING_FOR_REVIEW"}
+
+
+def request_video_review(state: VideoState) -> dict[str, object]:
+    """用当前截图中断，在原 Thread 上接收审核决定。"""
+    if has_failed(state):
+        return {}
+    report = state.get("sandbox_review_report_path")
+    project = state.get("project_path")
+    snapshots = state.get("review_snapshot_paths", [])
+    if state["stage"] != "WAITING_FOR_REVIEW" or not report or not project or len(snapshots) != 4:
+        return {"stage": "FAILED", "errors": ["视频审核上下文不完整"]}
+
+    count = state.get("review_count", 0)
+    can_revise = count < MAX_REVISIONS
+    schema = ReviewDecisionResponse if can_revise else FinalApprovalResponse
+    prompt = ReviewInterruptPayload(
+        question="请检查四张审核截图，再提交审核决定。",
+        report_path=report,
+        project_path=project,
+        snapshot_paths=snapshots,
+        review_count=count,
+        options=[APPROVE_OPTION, REVISION_OPTION] if can_revise else [APPROVE_OPTION],
+        instruction="本课可修改一轮，反馈需描述具体的画面调整。" if can_revise else "本课的一轮修改已完成。",
+        response_schema=schema.model_json_schema(),
+    )
+    answer = schema.model_validate(interrupt(prompt.model_dump(mode="json"), response_schema=schema))
+    if isinstance(answer, ReviewDecisionResponse) and answer.decision == "request_revision":
+        return {"review_decision": answer.decision, "review_feedback": answer.feedback}
+    return {"review_decision": answer.decision}
+
+
+def route_review_decision(state: VideoState) -> str:
+    if has_failed(state):
+        return "fail_demo"
+    if state.get("review_decision") == "approve":
+        return "approve_project"
+    if state.get("review_decision") == "request_revision":
+        return "begin_revision"
+    return "fail_demo"
+
+
+def begin_revision(state: VideoState) -> dict[str, object]:
+    count = state.get("review_count", 0)
+    if count >= MAX_REVISIONS or not state.get("review_feedback"):
+        return {"stage": "FAILED", "errors": ["本轮审核无法再接受修改请求"]}
+    return {"stage": "REVISING", "review_count": count + 1}
+
+
+def approve_project(state: VideoState) -> dict[str, object]:
+    if state.get("review_decision") != "approve":
+        return {"stage": "FAILED", "errors": ["未收到通过审核的决定"]}
+    return {"stage": "APPROVED"}
+
+
 def fail_demo(state: VideoState) -> dict[str, object]:
     """失败分支：保留错误并结束本次教学运行。"""
 
-    return {"stage": "FAILED"}
+    return {"stage": "FAILED", "errors": state.get("errors") or ["工作流未进入有效的审核阶段"]}
 
 
 def build_demo_graph(*, checkpointer: Checkpointer = None):
-    """创建支持在设计选择处暂停的状态图。"""
+    """创建在设计选择和视频审核处暂停的状态图。"""
     builder = StateGraph(VideoState, input_schema=VideoWorkflowInput)
 
     # 节点
@@ -232,6 +314,12 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     builder.add_node("validate_project", validate_project)
     builder.add_node("begin_sandbox_review", begin_sandbox_review)
     builder.add_node("sandbox_review", sandbox_review)
+    builder.add_node("mark_waiting_for_review", mark_waiting_for_review)
+    builder.add_node("save_waiting_review_state", save_project_state)
+    builder.add_node("request_video_review", request_video_review)
+    builder.add_node("begin_revision", begin_revision)
+    builder.add_node("revise_project", revise_project)
+    builder.add_node("approve_project", approve_project)
     builder.add_node("fail_demo", fail_demo)
     builder.add_node("save_project_state", save_project_state)
 
@@ -261,7 +349,25 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
         {"begin_sandbox_review": "begin_sandbox_review", "fail_demo": "fail_demo"},
     )
     builder.add_edge("begin_sandbox_review", "sandbox_review")
-    builder.add_edge("sandbox_review", "save_project_state")
+    builder.add_conditional_edges(
+        "sandbox_review",
+        has_failed,
+        {True: "fail_demo", False: "mark_waiting_for_review"},
+    )
+    builder.add_edge("mark_waiting_for_review", "save_waiting_review_state")
+    builder.add_edge("save_waiting_review_state", "request_video_review")
+    builder.add_conditional_edges(
+        "request_video_review",
+        route_review_decision,
+        {
+            "approve_project": "approve_project",
+            "begin_revision": "begin_revision",
+            "fail_demo": "fail_demo",
+        },
+    )
+    builder.add_edge("begin_revision", "revise_project")
+    builder.add_edge("revise_project", "validate_project")
+    builder.add_edge("approve_project", "save_project_state")
     builder.add_edge("fail_demo", "save_project_state")
     builder.add_edge("save_project_state", END)
 

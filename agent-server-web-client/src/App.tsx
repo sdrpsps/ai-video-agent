@@ -2,9 +2,12 @@ import { type FormEvent, useEffect, useState } from "react";
 import {
   STAGES,
   resumeVideoWorkflow,
+  reviewAssetUrl,
   streamVideoWorkflow,
   type DesignChoice,
   type DesignPrompt,
+  type ReviewDecision,
+  type ReviewPrompt,
   type WorkflowState,
 } from "./lib/agent-server";
 
@@ -15,7 +18,7 @@ const SAMPLE_SCRIPT =
 const MAX_SCRIPT_LENGTH = 20_000;
 const CUSTOM_DESIGN_EXAMPLE = "## Colors\n- primary: #EA580C\n";
 
-type Status = "idle" | "running" | "waiting" | "completed" | "failed";
+type Status = "idle" | "running" | "waiting" | "review" | "completed" | "failed";
 type PausedTask = { threadId: string; runId: string; prompt: DesignPrompt };
 
 function formatElapsed(seconds: number): string {
@@ -32,9 +35,13 @@ export default function App() {
   const [pausedTask, setPausedTask] = useState<PausedTask | null>(null);
   const [designSource, setDesignSource] = useState<DesignChoice["design_source"]>("default");
   const [customDesign, setCustomDesign] = useState(CUSTOM_DESIGN_EXAMPLE);
+  const [reviewPrompt, setReviewPrompt] = useState<ReviewPrompt | null>(null);
+  const [reviewDecision, setReviewDecision] = useState<ReviewDecision["decision"]>("approve");
+  const [reviewFeedback, setReviewFeedback] = useState("");
   const [error, setError] = useState("");
   const running = status === "running";
   const waiting = status === "waiting";
+  const reviewing = status === "review";
   const draftLocked = running || pausedTask !== null;
 
   useEffect(() => {
@@ -57,6 +64,9 @@ export default function App() {
     setPausedTask(null);
     setDesignSource("default");
     setCustomDesign(CUSTOM_DESIGN_EXAMPLE);
+    setReviewPrompt(null);
+    setReviewDecision("approve");
+    setReviewFeedback("");
     setError("");
   }
 
@@ -99,21 +109,47 @@ export default function App() {
     const choice: DesignChoice = designSource === "custom"
       ? { design_source: "custom", design_markdown: markdown }
       : { design_source: "default" };
+    await resumeTask(choice, "waiting");
+  }
+
+  async function submitReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!reviewing || !reviewPrompt) return;
+    const feedback = reviewFeedback.trim();
+    if (reviewDecision === "request_revision" && !feedback) {
+      setError("请填写具体的画面修改意见。");
+      return;
+    }
+    const choice: ReviewDecision = reviewDecision === "request_revision"
+      ? { decision: "request_revision", feedback }
+      : { decision: "approve" };
+    await resumeTask(choice, "review", reviewPrompt.review_count);
+  }
+
+  async function resumeTask(choice: DesignChoice | ReviewDecision, retryStatus: "waiting" | "review", round?: number) {
+    if (!pausedTask) return;
     setError("");
     setStatus("running");
     try {
       const result = await resumeVideoWorkflow(
-        pausedTask.threadId, pausedTask.runId, choice, updateProgress,
+        pausedTask.threadId, pausedTask.runId, choice, updateProgress, round,
       );
-      if (result.stage === "FAILED") {
-        setError(result.errors?.join("\n") || "任务执行失败，请查看 Agent Server 终端。");
+      if (result.state.stage === "FAILED") {
+        setReviewPrompt(null);
+        setError(result.state.errors?.join("\n") || "任务执行失败，请查看 Agent Server 终端。");
         setStatus("failed");
+      } else if (result.reviewPrompt) {
+        setReviewPrompt(result.reviewPrompt);
+        setReviewDecision("approve");
+        setReviewFeedback("");
+        setStatus("review");
       } else {
+        setReviewPrompt(null);
         setStatus("completed");
       }
     } catch (error) {
-      setError(error instanceof Error ? error.message : "提交设计选择失败。");
-      setStatus("waiting");
+      setError(error instanceof Error ? error.message : "暂时无法恢复任务。");
+      setStatus(retryStatus);
     }
   }
 
@@ -215,7 +251,7 @@ export default function App() {
                 )}
               </div>
             </div>
-            {error && (
+            {error && !reviewing && (
               <p className="error" role="alert">{error}</p>
             )}
           </form>
@@ -227,8 +263,9 @@ export default function App() {
             </div>
             <ol className="stages">
               {STAGES.map(([stage, label], index) => {
-                const active = (running || waiting) && stageIndex === index;
-                const done = index <= stageIndex && !active;
+                  const active = (running || waiting || reviewing) && stageIndex === index;
+                const done = index <= stageIndex && !active &&
+                  (stage !== "REVISING" || (workflow.review_count ?? 0) > 0);
                 return (
                   <li className="stage" key={stage} data-status={active ? "active" : done ? "done" : "waiting"}>
                     <span className="stage-marker" aria-hidden="true">
@@ -242,6 +279,61 @@ export default function App() {
             <p className="status-line" role="status" data-status={status}>{stageLabel}</p>
           </section>
         </div>
+
+        {reviewPrompt && pausedTask && (
+          <section className="result review-panel" aria-labelledby="review-title">
+            <h2 id="review-title">审核视频画面</h2>
+            <p className="review-question">{reviewPrompt.question}</p>
+            <div className="review-frames">
+              {reviewPrompt.snapshot_paths.map((path, index) => {
+                const url = reviewAssetUrl(pausedTask.runId, path, reviewPrompt.review_count);
+                return (
+                  <a key={url} href={url} target="_blank" rel="noreferrer">
+                    <img src={url} alt={`审核截图 ${index + 1}，第 ${reviewPrompt.review_count + 1} 轮`} />
+                  </a>
+                );
+              })}
+            </div>
+            <form onSubmit={submitReview}>
+              <fieldset className="design-fields" disabled={!reviewing}>
+                <legend>审核决定 · 已修改 {reviewPrompt.review_count}/{reviewPrompt.max_revision_count} 轮</legend>
+                <div className="design-options">
+                  {reviewPrompt.options.map((option) => (
+                    <label key={option.value} className="design-option">
+                      <input
+                        type="radio"
+                        name="review-decision"
+                        checked={reviewDecision === option.value}
+                        onChange={() => { setReviewDecision(option.value); setError(""); }}
+                      />
+                      <span>
+                        <strong>{option.label}</strong>
+                        <span className="option-description">{option.description}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                {reviewDecision === "request_revision" && (
+                  <div className="custom-design review-feedback">
+                    <label htmlFor="review-feedback">具体修改意见</label>
+                    <textarea
+                      id="review-feedback"
+                      value={reviewFeedback}
+                      onChange={(event) => setReviewFeedback(event.target.value)}
+                      placeholder="例如，把第二张截图上的关键词上移，避免与字幕重叠。"
+                      maxLength={2_000}
+                      required
+                    />
+                  </div>
+                )}
+              </fieldset>
+              {error && reviewing && <p className="error" role="alert">{error}</p>}
+              <button type="submit" className="submit-button" disabled={!reviewing}>
+                {running ? "正在处理…" : "提交审核决定"}
+              </button>
+            </form>
+          </section>
+        )}
 
         {!running && workflow.run_id && (
           <section className="result" aria-labelledby="result-title">
@@ -273,7 +365,7 @@ export default function App() {
               {workflow.project_path && (
                 <div><dt>视频工程</dt><dd><code>{workflow.project_path}</code></dd></div>
               )}
-              {(workflow.stage === "REVIEW_READY" || workflow.stage === "COMPLETED") && workflow.timeline_duration_seconds != null && (
+              {workflow.timeline_duration_seconds != null && workflow.timeline_duration_seconds > 0 && (
                 <div><dt>时间轴总时长</dt><dd>{workflow.timeline_duration_seconds} 秒</dd></div>
               )}
               {workflow.sandbox_review_report_path && (

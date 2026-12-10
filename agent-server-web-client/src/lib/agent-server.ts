@@ -8,7 +8,10 @@ export const STAGES = [
   ["PROJECT_READY", "工程已生成"],
   ["VALIDATING", "校验产物"],
   ["REVIEWING", "沙箱生成审核截图"],
-  ["REVIEW_READY", "待人工审核"],
+  ["REVIEW_READY", "审核材料已就绪"],
+  ["WAITING_FOR_REVIEW", "等待视频审核"],
+  ["REVISING", "按反馈修改画面"],
+  ["APPROVED", "审核通过"],
 ] as const;
 
 type Stage = (typeof STAGES)[number][0] | "COMPLETED" | "FAILED";
@@ -26,6 +29,7 @@ export type WorkflowState = {
   sandbox_review_report_path?: string | null;
   review_snapshot_paths?: string[];
   preview_vendor_path?: string | null;
+  review_count?: number;
   errors?: string[];
 };
 
@@ -45,6 +49,24 @@ export type DesignPrompt = {
   question: string;
   options: DesignOption[];
 };
+
+export type ReviewDecision =
+  | { decision: "approve" }
+  | { decision: "request_revision"; feedback: string };
+
+export type ReviewPrompt = {
+  kind: "video_review";
+  version: 1;
+  question: string;
+  report_path: string;
+  snapshot_paths: string[];
+  project_path: string;
+  review_count: number;
+  max_revision_count: number;
+  options: { value: ReviewDecision["decision"]; label: string; description: string }[];
+};
+
+type WorkflowOutcome = { state: WorkflowState; reviewPrompt?: ReviewPrompt };
 
 type ThreadState = {
   values?: WorkflowState;
@@ -102,6 +124,32 @@ function isDesignPrompt(value: unknown): value is DesignPrompt {
   );
 }
 
+function isReviewPrompt(value: unknown): value is ReviewPrompt {
+  if (typeof value !== "object" || value === null) return false;
+  const prompt = value as Partial<ReviewPrompt>;
+  return (
+    prompt.kind === "video_review" &&
+    prompt.version === 1 &&
+    typeof prompt.question === "string" &&
+    typeof prompt.report_path === "string" &&
+    typeof prompt.project_path === "string" &&
+    (prompt.review_count === 0 || prompt.review_count === 1) &&
+    prompt.max_revision_count === 1 &&
+    Array.isArray(prompt.snapshot_paths) && prompt.snapshot_paths.length === 4 &&
+    prompt.snapshot_paths.every((path) => typeof path === "string") &&
+    Array.isArray(prompt.options) && prompt.options.length > 0 &&
+    prompt.options.every((option) =>
+      option && (option.value === "approve" || option.value === "request_revision") &&
+      typeof option.label === "string" && typeof option.description === "string",
+    )
+  );
+}
+
+export function reviewAssetUrl(runId: string, framePath: string, revision: number): string {
+  const filename = framePath.split(/[\\/]/).at(-1) ?? "";
+  return `/review-assets/${encodeURIComponent(runId)}/${encodeURIComponent(filename)}?revision=${revision}`;
+}
+
 async function requestAgentServer(path: string, body?: object): Promise<Response> {
   const options: RequestInit | undefined = body && {
     method: "POST",
@@ -122,7 +170,9 @@ async function requestAgentServer(path: string, body?: object): Promise<Response
   return response;
 }
 
-type RunInput = { input: { script: string } } | { command: { resume: DesignChoice } };
+type RunInput =
+  | { input: { script: string } }
+  | { command: { resume: DesignChoice | ReviewDecision } };
 
 async function readThreadState(threadPath: string): Promise<ThreadState> {
   const response = await requestAgentServer(`${threadPath}/state`);
@@ -210,25 +260,42 @@ export async function streamVideoWorkflow(
 export async function resumeVideoWorkflow(
   threadId: string,
   runId: string,
-  choice: DesignChoice,
+  choice: DesignChoice | ReviewDecision,
   onState: (state: WorkflowState) => void,
-): Promise<WorkflowState> {
+  reviewCount?: number,
+): Promise<WorkflowOutcome> {
   const threadPath = `/threads/${encodeURIComponent(threadId)}`;
-  const checkpoint = await readThreadState(threadPath);
-  let state = checkpoint.values;
-  if (state?.run_id !== runId) throw new Error("该 Thread 的任务已变更。");
-
-  if (state.stage === "WAITING_FOR_DESIGN" && getDesignPrompt(checkpoint)) {
-    const resumed = await streamRun(threadPath, { command: { resume: choice } }, onState);
-    state = resumed.values;
+  let checkpoint = await readThreadState(threadPath);
+  if (checkpoint.values?.run_id !== runId || checkpoint.values.thread_id !== threadId) {
+    throw new Error("该 Thread 的任务已变更。");
   }
 
+  const phase = checkpoint.values.stage;
+  const review = checkpoint.interrupts?.map((item) => item.value).find(isReviewPrompt);
+  if ("decision" in choice) {
+    if (phase === "WAITING_FOR_REVIEW" && review?.review_count === reviewCount) {
+      if (!review?.options.some((option) => option.value === choice.decision)) {
+        throw new Error("当前审核轮次不接受此决定。");
+      }
+      checkpoint = await streamRun(threadPath, { command: { resume: choice } }, onState);
+    }
+  } else if (phase === "WAITING_FOR_DESIGN" && getDesignPrompt(checkpoint)) {
+    checkpoint = await streamRun(threadPath, { command: { resume: choice } }, onState);
+  }
+
+  const state = checkpoint.values;
   if (state?.run_id !== runId || state.thread_id !== threadId) {
     throw new Error("恢复后的任务与暂停的任务不一致。");
   }
-  if (state.stage !== "REVIEW_READY" && state.stage !== "COMPLETED" && state.stage !== "FAILED") {
-    throw new Error("任务尚未完成，可以稍后重新查看进度。");
+  if (state.stage === "WAITING_FOR_REVIEW") {
+    const prompt = checkpoint.interrupts?.map((item) => item.value).find(isReviewPrompt);
+    if (!prompt) throw new Error("Agent Server 没有返回视频审核材料。");
+    onState(state);
+    return { state, reviewPrompt: prompt };
+  }
+  if (state.stage !== "APPROVED" && state.stage !== "FAILED") {
+    throw new Error("任务仍在执行，可以稍后重新查看进度。");
   }
   onState(state);
-  return state;
+  return { state };
 }

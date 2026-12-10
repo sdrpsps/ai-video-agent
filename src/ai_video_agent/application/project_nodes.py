@@ -3,6 +3,7 @@ from pathlib import Path
 from langchain_core.runnables import RunnableConfig
 
 from ai_video_agent.agents.video_project_agent import generate_video_project
+from ai_video_agent.agents.video_revision_agent import revise_video_project
 from ai_video_agent.domain.schemas import VideoState
 from ai_video_agent.infrastructure.run_workspace import resolve_run_paths
 
@@ -60,3 +61,21 @@ def build_video_project(
             "project_path": None,
             "errors": [f"生成视频工程失败:{error}"],
         }
+
+
+def revise_project(state: VideoState, config: RunnableConfig) -> dict[str, object]:
+    if state["stage"] == "FAILED":
+        return {}
+    try:
+        run_id = state["run_id"]
+        feedback = state.get("review_feedback")
+        if state["stage"] != "REVISING" or not run_id or not feedback:
+            raise ValueError("缺少当前任务或审核反馈")
+        summary = revise_video_project(run_id=run_id, feedback=feedback, config=config)
+        return {
+            "stage": "PROJECT_READY",
+            "project_path": summary.project_path,
+            "timeline_duration_seconds": summary.duration_seconds,
+        }
+    except Exception as error:
+        return {"stage": "FAILED", "errors": [f"根据审核反馈修改工程失败：{error}"]}

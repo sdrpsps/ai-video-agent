@@ -49,3 +49,17 @@ class VideoProjectBackend(FilesystemBackend):
                 )
             )
         return super().delete(file_path)
+
+
+class VideoRevisionBackend(VideoProjectBackend):
+    """审核修改限于当前工程的入口和场景 HTML。"""
+
+    @classmethod
+    def _can_write(cls, file_path: str) -> bool:
+        path = PurePosixPath("/" + file_path.lstrip("/"))
+        return path == cls.writable_root / "index.html" or (
+            path.parent == cls.writable_root / "compositions" and path.suffix == ".html"
+        )
+
+    def delete(self, file_path: str) -> DeleteResult:
+        return DeleteResult(error="审核修改只能编辑现有画面 HTML。")
