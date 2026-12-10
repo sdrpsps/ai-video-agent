@@ -8,7 +8,7 @@ description: 根据 video-spec.md、design.md 和 audio-manifest.json 创建有�
 ## 任务边界
 
 本 Skill 只负责生成工程文件。不要执行 shell、npm、npx、HyperFrames CLI 或 FFmpeg，
-不要声称已经完成检查、预览或渲染。
+在报告中记录尚未执行的 snapshot、preview 和 render。
 
 `/video-spec.md`、`/design.md` 和 `/audio-manifest.json` 是只读输入。只允许修改 `/video-project/`。上一阶段的
 `/multiscene-demo/` 只用于理解工程契约，不要复制或修改它。
@@ -65,6 +65,7 @@ video-root: duration=12.375
 
 Agent 只生成文本工程。由外层 Python 复制 WAV，字幕直接写入场景 HTML。
 不要创建 WAV 占位文件、独立字幕文件、图片、网络素材或渲染输出。
+`vendor/gsap.min.js` 由沙箱从镜像复制，审核完成后下载到本地工程。
 
 ## `package.json`
 
@@ -77,10 +78,9 @@ Agent 只生成文本工程。由外层 Python 复制 WAV，字幕直接写入�
   "type": "module",
   "scripts": {
     "dev": "npx --yes hyperframes@0.9.19 preview",
-    "check": "npx --yes hyperframes@0.9.19 check",
     "timeline": "npx --yes hyperframes@0.9.19 timeline --json",
     "snapshot": "npx --yes hyperframes@0.9.19 snapshot --at 2,6,10,14 --output output/snapshots",
-    "render": "npx --yes hyperframes@0.9.19 render --quality draft --fps 30 --strict --output output/preview.mp4"
+    "render": "npx --yes hyperframes@0.9.19 render --quality draft --fps 30 --output output/preview.mp4"
   }
 }
 ```
@@ -125,7 +125,8 @@ output/
 8. `data-start` 使用实测时长累计的开始时间，`data-duration` 使用本幕实测时长，均为纯数字秒数。
 9. 每个挂载点都写入 `data-track-index="1"`、`data-width="1080"`、
    `data-height="1920"`；
-10. 在 `<head>` 加载 GSAP 3.15.0；
+10. 在 `<head>` 中用 `<script src="vendor/gsap.min.js"></script>` 加载 GSAP 3.15.0。
+    入口和场景 HTML 均使用本地资源。
 11. 只创建一个 `gsap.timeline({ paused: true })`，并注册到
     `window.__timelines["video-root"]`；
 12. 子场景通过挂载节点接入，顶层独立注册自己的时间轴。
@@ -197,7 +198,7 @@ output/
 
 ## Not Executed by Agent
 
-- HyperFrames check
+- snapshot
 - preview
 - render
 ```
@@ -214,4 +215,4 @@ output/
 - 每幕包含原样显示的整幕字幕和全部画面文字。
 - 所有时间轴都暂停创建并使用匹配的 Composition ID 注册；
 - 已写入并读回关键文件；
-- 没有执行检查、预览或渲染。
+- 报告记录尚未执行的 snapshot、preview 和 render。

@@ -169,9 +169,9 @@ def _validate_configuration(project_path: Path) -> None:
     if not isinstance(scripts, dict):
         raise ValueError("package.json 缺少 scripts")
 
-    # 五个入口命令都必须显式锁定课程指定版本，
+    # 工程入口命令都必须显式锁定课程指定版本，
     # 避免不同时间运行时拉取到不同 CLI 版本，导致行为不可复现。
-    for name in ("check", "dev", "timeline", "snapshot", "render"):
+    for name in ("dev", "timeline", "snapshot", "render"):
         command = scripts.get(name)
         if not isinstance(command, str) or "hyperframes@0.9.19" not in command:
             raise ValueError(f"package.json 的 {name} 没有锁定 HyperFrames 0.9.19")
@@ -223,10 +223,17 @@ def _validate_index(manifest: AudioManifest, project_path: Path) -> None:
     """检查顶层 Composition、场景挂载关系和全局时间窗口。"""
 
     source = (project_path / "index.html").read_text(encoding="utf-8")
+    if re.search(r"https?://", source, flags=re.IGNORECASE):
+        raise ValueError("index.html 不得依赖网络资源")
 
     # 先解析标签属性，后面的检查就不需要用正则表达式猜测 HTML 结构。
     collector = _TagCollector()
     collector.feed(source)
+    if not any(
+        tag["__tag__"] == "script" and tag.get("src") == "vendor/gsap.min.js"
+        for tag in collector.tags
+    ):
+        raise ValueError("index.html 必须从 vendor/gsap.min.js 加载 GSAP")
 
     # 顶层必须只有一个 video-root；没有它无法渲染，多个则会让入口不明确。
     roots = [
@@ -357,6 +364,8 @@ def _validate_scenes(spec: VideoSpec, manifest: AudioManifest, project_path: Pat
     for scene, audio in zip(spec.scenes, manifest.scenes, strict=True):
         path = compositions / f"{scene.scene_id}.html"
         source = path.read_text(encoding="utf-8")
+        if re.search(r"https?://", source, flags=re.IGNORECASE):
+            raise ValueError(f"{path.name} 不得依赖网络资源")
 
         # Sub-composition 必须用 template 封装，让顶层工程可以加载它而不直接污染外层 DOM。
         template_match = re.search(
@@ -430,8 +439,8 @@ def _validate_report(spec: VideoSpec, project_path: Path) -> None:
 
     # 本课禁止 Agent 执行 CLI 和渲染，因此报告必须明确留下“未执行”的边界，
     # 而不能让学生误以为工程已经通过 HyperFrames check 或已经渲染。
-    if "HyperFrames check" not in report or "render" not in report:
-        raise ValueError("build-report.md 没有记录未执行的检查和渲染")
+    if any(command not in report for command in ("snapshot", "preview", "render")):
+        raise ValueError("build-report.md 没有记录未执行的截图、预览和渲染")
 
 
 def validate_video_project(paths: RunPaths) -> VideoProjectSummary:

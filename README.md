@@ -25,7 +25,7 @@ uv run ai-video-client --thread-id "$THREAD_ID" --design-source default
 
 第二条命令用来恢复已有的等待任务，`THREAD_ID` 取自该任务的输出。`uv run ai-video-agent` 可直接演示暂停、恢复和写入 `design.md`。演示停在设计准备完成的阶段。
 
-重建已经生成过 VideoSpec 的任务时，使用它的业务 Run ID。重建会使用已有音频清单，早期缺少清单的任务会先补生成配音。
+重建已经生成过 VideoSpec 的任务时，使用它的业务 Run ID。重建会使用已有音频清单，早期缺少清单的任务会先补生成配音。重建也会通过 OpenSandbox 生成审核截图和本地预览所需的 GSAP。
 
 ```sh
 uv run ai-video-project --run-id <业务 Run ID>
@@ -45,7 +45,7 @@ npm run dev
 
 工程将逐幕配音复制到 `video-project/assets/audio/`。每幕画面和配音共用同一个时间窗口，时长取自 WAV，从第一幕开始依次累加。原始口播以整幕字幕显示。任务完成时，状态中的 `timeline_duration_seconds` 记录工程总时长。
 
-在任务的 `video-project/` 目录执行 `npm run dev`，即可用本地 HyperFrames Studio 打开有声工程。
+Agent Server 待审核的任务可以在 `video-project/` 执行 `npm run dev`，用本地 HyperFrames Studio 打开有声工程。
 
 自定义 Markdown 支持 `Canvas.safe_area`、`Colors`、`Typography` 和 `Motion` 中的字段，只需填写要覆盖的项。画幅和帧率固定为 `9:16` 和 `30 fps`。可参照 [默认设计](data/default-design.md) 和 [自定义示例](data/custom-design-example.md)。
 
@@ -74,3 +74,9 @@ uv run ai-video-sandbox-check
 ```
 
 使用已有 Server 时，在 `.env` 中填写对应的 `SANDBOX_DOMAIN`、`SANDBOX_PROTOCOL` 和 `SANDBOX_API_KEY`，并在该 Server 使用的 Docker 主机上构建课程镜像。沙箱使用 Server 的 `[docker].network_mode` 配置，出站访问由 Docker 网络和宿主机规则决定。
+
+### 视频工程审核
+
+设计确认后，工作流生成工程并在本地校验。随后用 SDK 上传工程文件和 WAV，在沙箱中加载镜像自带的 GSAP，运行 `hyperframes snapshot`，下载四张 PNG 和用于 Studio 预览的 `vendor/gsap.min.js`。审核报告位于任务目录的 `reports/sandbox-review.json`，截图位于 `review/`。成功后状态为 `REVIEW_READY`，等待人工审核。
+
+审核默认使用 `SANDBOX_REVIEW_NETWORK_POLICY=deny`，需要 Server 的 Docker 网络为 `bridge`。对于使用自定义 Docker 网络且不支持 `networkPolicy` 的 Server，可显式设置 `SANDBOX_REVIEW_NETWORK_POLICY=inherit`。这时出站访问由现有 Docker 网络和宿主机规则决定。

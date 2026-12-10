@@ -32,6 +32,8 @@ Skill 后，先完整读取 SKILL.md，再读取 /video-spec.md、/design.md 和
 /audio-manifest.json。严格按照 Skill 中的工程目录、时间轴、Composition、文件和完成条件生成
 /video-project/。以音频清单的实测时长排定画面和配音时间窗口，计算每幕的累计起点及工程总时长。
 把每幕 narration 原样写入整幕字幕。外层 Python 会复制 WAV，Agent 只在顶层 HTML 引用音频路径。
+在 index.html 使用 <script src="vendor/gsap.min.js"></script> 加载 GSAP。
+沙箱会提供该文件，工程 HTML 使用本地资源。
 
 所有场景的配色、安全区、排版和动效以 /design.md 的对应字段为准。
 若旧版 Skill 提供固定设计参数，以 /design.md 为准。CSS 字体族使用 system-ui, sans-serif。

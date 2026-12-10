@@ -273,8 +273,21 @@ export default function App() {
               {workflow.project_path && (
                 <div><dt>视频工程</dt><dd><code>{workflow.project_path}</code></dd></div>
               )}
-              {workflow.stage === "COMPLETED" && workflow.timeline_duration_seconds != null && (
+              {(workflow.stage === "REVIEW_READY" || workflow.stage === "COMPLETED") && workflow.timeline_duration_seconds != null && (
                 <div><dt>时间轴总时长</dt><dd>{workflow.timeline_duration_seconds} 秒</dd></div>
+              )}
+              {workflow.sandbox_review_report_path && (
+                <div><dt>沙箱审核报告</dt><dd><code>{workflow.sandbox_review_report_path}</code></dd></div>
+              )}
+              {!!workflow.review_snapshot_paths?.length && (
+                <div>
+                  <dt>审核截图</dt>
+                  <dd>
+                    <ul className="artifact-list">
+                      {workflow.review_snapshot_paths.map((path) => <li key={path}><code>{path}</code></li>)}
+                    </ul>
+                  </dd>
+                </div>
               )}
             </dl>
           </section>

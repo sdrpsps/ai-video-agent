@@ -7,11 +7,11 @@ export const STAGES = [
   ["BUILDING", "构建视频工程"],
   ["PROJECT_READY", "工程已生成"],
   ["VALIDATING", "校验产物"],
-  ["PREVIEW_READY", "有声工程可本地预览"],
-  ["COMPLETED", "任务完成"],
+  ["REVIEWING", "沙箱生成审核截图"],
+  ["REVIEW_READY", "待人工审核"],
 ] as const;
 
-type Stage = (typeof STAGES)[number][0] | "FAILED";
+type Stage = (typeof STAGES)[number][0] | "COMPLETED" | "FAILED";
 
 export type WorkflowState = {
   stage?: Stage;
@@ -23,6 +23,9 @@ export type WorkflowState = {
   audio_paths?: string[];
   project_path?: string | null;
   timeline_duration_seconds?: number;
+  sandbox_review_report_path?: string | null;
+  review_snapshot_paths?: string[];
+  preview_vendor_path?: string | null;
   errors?: string[];
 };
 
@@ -223,7 +226,7 @@ export async function resumeVideoWorkflow(
   if (state?.run_id !== runId || state.thread_id !== threadId) {
     throw new Error("恢复后的任务与暂停的任务不一致。");
   }
-  if (state.stage !== "COMPLETED" && state.stage !== "FAILED") {
+  if (state.stage !== "REVIEW_READY" && state.stage !== "COMPLETED" && state.stage !== "FAILED") {
     throw new Error("任务尚未完成，可以稍后重新查看进度。");
   }
   onState(state);

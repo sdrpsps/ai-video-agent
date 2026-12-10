@@ -147,8 +147,8 @@ def main() -> None:
         result = read_values(completed)
         if result.get("run_id") != run_id or result.get("thread_id") != thread_id:
             raise RuntimeError("恢复后的任务与暂停的任务不一致")
-        if result.get("stage") != "COMPLETED":
-            raise RuntimeError("恢复后工作流没有完成")
+        if result.get("stage") not in {"REVIEW_READY", "COMPLETED"}:
+            raise RuntimeError("恢复后工作流没有进入终态")
     except TimeoutException:
         raise SystemExit("连接 Agent Server 或等待任务进度超时。") from None
     except (HTTPError, LangGraphError, RuntimeError) as error:
@@ -166,6 +166,11 @@ def main() -> None:
     print(f"视频工程：{result.get('project_path')}")
     if isinstance(duration := result.get("timeline_duration_seconds"), (int, float)):
         print(f"时间轴总时长：{duration:g} 秒")
+    if isinstance(report := result.get("sandbox_review_report_path"), str):
+        print(f"沙箱审核报告：{report}")
+    if isinstance(snapshots := result.get("review_snapshot_paths"), list):
+        for path in snapshots:
+            print(f"审核截图：{path}")
 
 
 if __name__ == "__main__":

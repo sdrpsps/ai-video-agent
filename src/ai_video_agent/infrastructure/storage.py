@@ -58,6 +58,15 @@ def save_project_state(state: VideoState) -> dict[str, object]:
         }
 
 
+def save_sandbox_review_report(paths: RunPaths, report: dict[str, object]) -> str:
+    target = paths.sandbox_review_report
+    if target.is_symlink() or target.parent.is_symlink():
+        raise ValueError("审核报告必须保存在当前任务目录")
+    content = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    _write_if_changed(target, content)
+    return str(target)
+
+
 def save_design_artifact(paths: RunPaths, choice: DesignChoiceResponse) -> str:
     """解析完整设计并保存到当前任务目录。"""
     default_markdown = DEFAULT_DESIGN_PATH.read_text(encoding="utf-8")

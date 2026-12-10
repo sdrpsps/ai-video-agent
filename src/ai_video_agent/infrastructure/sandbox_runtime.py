@@ -5,9 +5,10 @@ from datetime import timedelta
 
 from opensandbox.config import ConnectionConfigSync
 from opensandbox.models.execd import RunCommandOpts
+from opensandbox.models.sandboxes import NetworkPolicy
 from opensandbox.sync.sandbox import SandboxSync
 
-from ai_video_agent.config.settings import load_sandbox_settings
+from ai_video_agent.config.settings import SandboxSettings, load_sandbox_settings
 
 SANDBOX_WORKING_DIRECTORY = "/workspace/video-project"
 SANDBOX_PROBE_COMMAND = "node /opt/course/bin/sandbox-probe.mjs"
@@ -29,10 +30,12 @@ class SandboxProbeResult:
         return asdict(self)
 
 
-def run_sandbox_probe() -> SandboxProbeResult:
-    """执行创建、固定命令和销毁，不上传业务工程。"""
-
-    settings = load_sandbox_settings()
+def create_sandbox(
+    settings: SandboxSettings,
+    *,
+    operation: str,
+    network_policy: NetworkPolicy | None = None,
+) -> SandboxSync:
     connection = ConnectionConfigSync(
         api_key=settings.api_key,
         domain=settings.domain,
@@ -41,17 +44,25 @@ def run_sandbox_probe() -> SandboxProbeResult:
         use_server_proxy=settings.use_server_proxy,
     )
 
-    sandbox = SandboxSync.create(
+    return SandboxSync.create(
         settings.image,
         connection_config=connection,
         timeout=timedelta(seconds=settings.lifetime_seconds),
         ready_timeout=timedelta(seconds=settings.ready_timeout_seconds),
         resource={"cpu": settings.cpu, "memory": settings.memory},
+        network_policy=network_policy,
         metadata={
             "project": "ai-video-agent",
-            "operation": "sandbox-probe",
+            "operation": operation,
         },
     )
+
+
+def run_sandbox_probe() -> SandboxProbeResult:
+    """执行创建、固定命令和销毁，不上传业务工程。"""
+
+    settings = load_sandbox_settings()
+    sandbox = create_sandbox(settings, operation="sandbox-probe")
     try:
         execution = sandbox.commands.run(
             SANDBOX_PROBE_COMMAND,

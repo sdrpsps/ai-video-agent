@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AnyHttpUrl, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -65,6 +66,8 @@ class SandboxSettings(BaseSettings):
     ready_timeout_seconds: int = Field(default=120, ge=1, le=600)
     lifetime_seconds: int = Field(default=900, ge=10, le=3600)
     command_timeout_seconds: int = Field(default=60, ge=1, le=300)
+    snapshot_timeout_seconds: int = Field(default=180, ge=1, le=600)
+    review_network_policy: Literal["deny", "inherit"] = "deny"
 
     model_config = SettingsConfigDict(
         env_file=PROJECT_ROOT / ".env",
