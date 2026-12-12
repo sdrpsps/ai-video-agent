@@ -16,7 +16,19 @@ export const STAGES = [
   ["COMPLETED", "视频生成完成"],
 ] as const;
 
-type Stage = (typeof STAGES)[number][0] | "FAILED";
+export const REPAIR_STAGES = {
+  VALIDATION_FAILED: "记录工程校验错误",
+  REVIEW_FAILED: "记录沙箱截图错误",
+  RENDER_FAILED: "记录沙箱渲染错误",
+  REPAIRING: "自动修复工程",
+  RENDERING_RETRY: "沙箱重新渲染",
+} as const;
+
+type Stage = (typeof STAGES)[number][0] | keyof typeof REPAIR_STAGES | "FAILED";
+
+export function repairStageLabel(stage: Stage | undefined): string | undefined {
+  if (stage && stage in REPAIR_STAGES) return REPAIR_STAGES[stage as keyof typeof REPAIR_STAGES];
+}
 
 export type WorkflowState = {
   stage?: Stage;
@@ -29,7 +41,11 @@ export type WorkflowState = {
   project_path?: string | null;
   timeline_duration_seconds?: number;
   sandbox_review_report_path?: string | null;
+  sandbox_review_report_paths?: string[];
   sandbox_render_report_path?: string | null;
+  sandbox_render_report_paths?: string[];
+  technical_error_paths?: string[];
+  repair_count?: number;
   output_path?: string | null;
   review_snapshot_paths?: string[];
   preview_vendor_path?: string | null;

@@ -48,6 +48,7 @@ class SandboxReviewResult:
     network_default_action: str
     destroyed_after_run: bool
     error: str | None
+    attempt: int = 1
 
     @property
     def ok(self) -> bool:
@@ -59,7 +60,13 @@ class SandboxReviewResult:
         )
 
     def to_dict(self) -> dict[str, object]:
-        return {**asdict(self), "ok": self.ok}
+        return {**asdict(self), "ok": self.ok, "repairable": self.repairable}
+
+    @property
+    def repairable(self) -> bool:
+        return self.destroyed_after_run and any(
+            tool.name == "snapshot" and tool.exited_with_error for tool in self.tools
+        )
 
 
 def collect_project_files(project_root: Path) -> list[WriteEntry]:
@@ -137,7 +144,7 @@ def _download_artifacts(
     return str(vendor), tuple(map(str, published_frames))
 
 
-def run_sandbox_review(paths: RunPaths) -> SandboxReviewResult:
+def run_sandbox_review(paths: RunPaths, *, attempt: int = 1) -> SandboxReviewResult:
     settings = load_sandbox_settings()
     sandbox = None
     error = None
@@ -190,10 +197,11 @@ def run_sandbox_review(paths: RunPaths) -> SandboxReviewResult:
         remote_project_path=str(PROJECT_ROOT),
         uploaded_file_count=uploaded,
         tools=tuple(tool_results),
-        review_report_path=str(paths.sandbox_review_report),
+        review_report_path=str(paths.sandbox_review_attempt_report(attempt)),
         snapshot_paths=snapshots,
         preview_vendor_path=vendor,
         network_default_action=settings.review_network_policy,
         destroyed_after_run=destroyed,
         error=error,
+        attempt=attempt,
     )

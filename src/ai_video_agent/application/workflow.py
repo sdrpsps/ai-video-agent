@@ -7,12 +7,16 @@ from ai_video_agent.application.audio_nodes import prepare_audio
 from ai_video_agent.application.project_nodes import (
     begin_project_build,
     build_video_project,
+    repair_project,
     revise_project,
 )
 from ai_video_agent.domain.design_choice import DesignChoiceResponse
 from ai_video_agent.domain.schemas import (
     DesignChoiceOption,
     DesignInterruptPayload,
+    MAX_REPAIR_COUNT,
+    RepairSource,
+    RepairTarget,
     VideoState,
     VideoWorkflowInput,
 )
@@ -32,8 +36,9 @@ from ai_video_agent.infrastructure.storage import (
     save_sandbox_render_report,
     save_sandbox_review_report,
     save_script_artifact,
+    save_technical_error_report,
 )
-from ai_video_agent.infrastructure.video_project import validate_video_project
+from ai_video_agent.infrastructure.video_project import VideoProjectValidationError, validate_video_project
 
 
 DESIGN_CHOICE = DesignInterruptPayload(
@@ -60,6 +65,11 @@ APPROVE_OPTION = ReviewDecisionOption(
 REVISION_OPTION = ReviewDecisionOption(
     value="request_revision", label="反馈修改", description="根据具体意见调整画面并重新截图。",
 )
+FAILURE_STAGE: dict[RepairSource, str] = {
+    "validation": "VALIDATION_FAILED",
+    "sandbox_review": "REVIEW_FAILED",
+    "sandbox_render": "RENDER_FAILED",
+}
 
 
 def initialize_run(request: VideoWorkflowInput, config: RunnableConfig) -> VideoState:
@@ -89,6 +99,15 @@ def initialize_run(request: VideoWorkflowInput, config: RunnableConfig) -> Video
         "stage": "RECEIVED",
         "scene_count": 0,
         "errors": [],
+        "sandbox_review_report_paths": [],
+        "sandbox_render_report_paths": [],
+        "technical_error_paths": [],
+        "repair_diagnostic_path": None,
+        "repair_source": None,
+        "repair_resume_target": "sandbox_review",
+        "repair_count": 0,
+        "review_attempt": 0,
+        "render_attempt": 0,
     }
     try:
         thread_id = config.get("configurable", {}).get("thread_id")
@@ -147,6 +166,57 @@ def prepare_design(state: VideoState) -> dict[str, object]:
         return {"stage": "FAILED", "errors": [f"准备设计失败：{error}"]}
 
 
+def record_technical_failure(
+    state: VideoState,
+    *,
+    source: RepairSource,
+    target: RepairTarget,
+    message: str,
+    repairable: bool,
+    details: dict[str, object],
+) -> dict[str, object]:
+    previous = state.get("technical_error_paths", [])
+    try:
+        path = save_technical_error_report(
+            resolve_run_paths(state["run_id"]),
+            number=len(previous) + 1,
+            source=source,
+            message=message,
+            details=details,
+        )
+    except (OSError, ValueError, TypeError) as error:
+        return {"stage": "FAILED", "errors": [message, f"保存技术诊断失败：{error}"]}
+
+    remaining = state.get("repair_count", 0) < MAX_REPAIR_COUNT
+    if repairable and not remaining:
+        message = f"已用完 {MAX_REPAIR_COUNT} 次技术修复额度。{message}"
+    return {
+        "stage": FAILURE_STAGE[source],
+        "technical_error_paths": [*previous, path],
+        "repair_diagnostic_path": path,
+        "repair_source": source,
+        "repair_resume_target": target,
+        "errors": [] if repairable and remaining else [message],
+    }
+
+
+def route_technical_failure(state: VideoState) -> str:
+    if (
+        state["stage"] in FAILURE_STAGE.values()
+        and not state["errors"]
+        and state.get("repair_count", 0) < MAX_REPAIR_COUNT
+        and state.get("repair_diagnostic_path")
+    ):
+        return "begin_technical_repair"
+    return "fail_demo"
+
+
+def begin_technical_repair(state: VideoState) -> dict[str, object]:
+    if route_technical_failure(state) != "begin_technical_repair":
+        return {"stage": "FAILED", "errors": state["errors"] or ["缺少可修复的工程诊断"]}
+    return {"stage": "REPAIRING", "repair_count": state.get("repair_count", 0) + 1}
+
+
 def validate_project(state: VideoState) -> dict[str, object]:
     """检查任务产物、画面、配音和整幕字幕是否对齐。"""
 
@@ -172,6 +242,8 @@ def validate_project(state: VideoState) -> dict[str, object]:
         }
     try:
         paths = resolve_run_paths(state["run_id"])
+        if state["video_spec_path"] != str(paths.video_spec) or state["design_path"] != str(paths.design):
+            raise ValueError("状态中的分镜或设计文件不属于当前任务")
         if state["audio_manifest_path"] != str(paths.audio_manifest):
             raise ValueError("状态中的音频清单不属于当前任务")
         if state["project_path"] != str(paths.video_project):
@@ -182,16 +254,25 @@ def validate_project(state: VideoState) -> dict[str, object]:
             raise ValueError("状态中的音频路径与当前任务的清单不一致")
         if state.get("timeline_duration_seconds") != summary.duration_seconds:
             raise ValueError("状态中的时间轴总时长与工程不一致")
+    except VideoProjectValidationError as error:
+        return record_technical_failure(
+            state,
+            source="validation",
+            target=state.get("repair_resume_target", "sandbox_review"),
+            message=f"有声工程检查失败：{error}",
+            repairable=error.repairable,
+            details={"repairable": error.repairable},
+        )
     except (OSError, ValueError) as error:
         return {"stage": "FAILED", "errors": [f"有声工程检查失败：{error}"]}
-    return {"stage": "VALIDATING"}
+    return {"stage": "VALIDATING", "errors": []}
 
 
 def route_after_validation(state: VideoState) -> str:
-    """根据错误列表选择成功分支或失败分支。"""
-
-    if state["stage"] == "FAILED" or state["errors"]:
-        return "fail_demo"
+    if state["stage"] != "VALIDATING" or state["errors"]:
+        return route_technical_failure(state)
+    if state.get("repair_resume_target") == "sandbox_render":
+        return "begin_sandbox_render"
     return "begin_sandbox_review"
 
 
@@ -200,6 +281,7 @@ def begin_sandbox_review(state: VideoState) -> dict[str, object]:
         return {}
     return {
         "stage": "REVIEWING",
+        "review_attempt": state.get("review_attempt", 0) + 1,
         "sandbox_review_report_path": None,
         "review_snapshot_paths": [],
         "preview_vendor_path": None,
@@ -215,24 +297,48 @@ def sandbox_review(state: VideoState) -> dict[str, object]:
         paths = resolve_run_paths(state["run_id"])
         if state["stage"] != "REVIEWING" or state["project_path"] != str(paths.video_project):
             raise ValueError("缺少当前任务已校验的视频工程")
-        result = run_sandbox_review(paths)
-        report_path = save_sandbox_review_report(paths, result.to_dict())
+        attempt = state.get("review_attempt", 1)
+        result = run_sandbox_review(paths, attempt=attempt)
+        report = result.to_dict()
+        report_path = save_sandbox_review_report(paths, report, attempt=attempt)
     except (OSError, RuntimeError, ValueError) as error:
-        return {"stage": "FAILED", "errors": [f"OpenSandbox 工程审核失败：{error}"]}
+        return record_technical_failure(
+            state,
+            source="sandbox_review",
+            target="sandbox_review",
+            message=f"OpenSandbox 工程审核失败：{error}",
+            repairable=False,
+            details={"repairable": False},
+        )
+    report_paths = [*state.get("sandbox_review_report_paths", []), report_path]
     if not result.ok:
         return {
-            "stage": "FAILED",
+            **record_technical_failure(
+                state,
+                source="sandbox_review",
+                target="sandbox_review",
+                message=result.error or "沙箱审核产物不完整",
+                repairable=result.repairable,
+                details=report,
+            ),
             "sandbox_review_report_path": report_path,
+            "sandbox_review_report_paths": report_paths,
             "review_snapshot_paths": [],
             "preview_vendor_path": None,
-            "errors": [result.error or "沙箱审核产物不完整"],
         }
     return {
         "stage": "REVIEW_READY",
         "sandbox_review_report_path": report_path,
+        "sandbox_review_report_paths": report_paths,
         "review_snapshot_paths": list(result.snapshot_paths),
         "preview_vendor_path": result.preview_vendor_path,
     }
+
+
+def route_after_sandbox_review(state: VideoState) -> str:
+    if state["stage"] == "REVIEW_READY":
+        return "mark_waiting_for_review"
+    return route_technical_failure(state)
 
 
 def mark_waiting_for_review(state: VideoState) -> dict[str, object]:
@@ -284,21 +390,31 @@ def begin_revision(state: VideoState) -> dict[str, object]:
     count = state.get("review_count", 0)
     if count >= MAX_REVISIONS or not state.get("review_feedback"):
         return {"stage": "FAILED", "errors": ["本轮审核无法再接受修改请求"]}
-    return {"stage": "REVISING", "review_count": count + 1}
+    return {"stage": "REVISING", "review_count": count + 1, "repair_resume_target": "sandbox_review"}
 
 
 def approve_project(state: VideoState) -> dict[str, object]:
     if state.get("review_decision") != "approve":
         return {"stage": "FAILED", "errors": ["未收到通过审核的决定"]}
-    return {"stage": "APPROVED"}
+    return {"stage": "APPROVED", "repair_resume_target": "sandbox_render"}
 
 
 def begin_sandbox_render(state: VideoState) -> dict[str, object]:
     if has_failed(state):
         return {}
-    if state["stage"] != "APPROVED" or state.get("review_decision") != "approve":
+    if (
+        state["stage"] != "VALIDATING"
+        or state.get("review_decision") != "approve"
+        or state.get("repair_resume_target") != "sandbox_render"
+    ):
         return {"stage": "FAILED", "errors": ["只有通过人工审核的工程才能渲染"]}
-    return {"stage": "RENDERING", "sandbox_render_report_path": None, "output_path": None}
+    attempt = state.get("render_attempt", 0) + 1
+    return {
+        "stage": "RENDERING" if attempt == 1 else "RENDERING_RETRY",
+        "render_attempt": attempt,
+        "sandbox_render_report_path": None,
+        "output_path": None,
+    }
 
 
 def sandbox_render(state: VideoState) -> dict[str, object]:
@@ -307,29 +423,50 @@ def sandbox_render(state: VideoState) -> dict[str, object]:
     try:
         paths = resolve_run_paths(state["run_id"])
         if (
-            state["stage"] != "RENDERING"
+            state["stage"] not in {"RENDERING", "RENDERING_RETRY"}
             or state.get("review_decision") != "approve"
             or state.get("project_path") != str(paths.video_project)
         ):
             raise ValueError("缺少当前任务已批准的工程")
-        summary = validate_video_project(paths)
-        if summary.duration_seconds != state.get("timeline_duration_seconds"):
-            raise ValueError("待渲染工程的总时长与已审核的时间轴不一致")
-        result = run_sandbox_render(paths)
-        report_path = save_sandbox_render_report(paths, result.to_dict())
+        attempt = state.get("render_attempt", 1)
+        result = run_sandbox_render(paths, attempt=attempt)
+        report = result.to_dict()
+        report_path = save_sandbox_render_report(paths, report, attempt=attempt)
     except (OSError, RuntimeError, ValueError) as error:
-        return {"stage": "FAILED", "errors": [f"OpenSandbox 最终渲染失败：{error}"]}
+        return record_technical_failure(
+            state,
+            source="sandbox_render",
+            target="sandbox_render",
+            message=f"OpenSandbox 最终渲染失败：{error}",
+            repairable=False,
+            details={"repairable": False},
+        )
+    report_paths = [*state.get("sandbox_render_report_paths", []), report_path]
     if not result.ok:
         return {
-            "stage": "FAILED",
+            **record_technical_failure(
+                state,
+                source="sandbox_render",
+                target="sandbox_render",
+                message=result.error or "最终视频产物不完整",
+                repairable=result.repairable,
+                details=report,
+            ),
             "sandbox_render_report_path": report_path,
-            "errors": [result.error or "最终视频产物不完整"],
+            "sandbox_render_report_paths": report_paths,
         }
     return {
         "stage": "COMPLETED",
         "sandbox_render_report_path": report_path,
+        "sandbox_render_report_paths": report_paths,
         "output_path": result.output_path,
     }
+
+
+def route_after_sandbox_render(state: VideoState) -> str:
+    if state["stage"] == "COMPLETED":
+        return "save_project_state"
+    return route_technical_failure(state)
 
 
 def fail_demo(state: VideoState) -> dict[str, object]:
@@ -364,6 +501,8 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     builder.add_node("approve_project", approve_project)
     builder.add_node("begin_sandbox_render", begin_sandbox_render)
     builder.add_node("sandbox_render", sandbox_render)
+    builder.add_node("begin_technical_repair", begin_technical_repair)
+    builder.add_node("repair_project", repair_project)
     builder.add_node("fail_demo", fail_demo)
     builder.add_node("save_project_state", save_project_state)
 
@@ -390,13 +529,22 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     builder.add_conditional_edges(
         "validate_project",
         route_after_validation,
-        {"begin_sandbox_review": "begin_sandbox_review", "fail_demo": "fail_demo"},
+        {
+            "begin_sandbox_review": "begin_sandbox_review",
+            "begin_sandbox_render": "begin_sandbox_render",
+            "begin_technical_repair": "begin_technical_repair",
+            "fail_demo": "fail_demo",
+        },
     )
     builder.add_edge("begin_sandbox_review", "sandbox_review")
     builder.add_conditional_edges(
         "sandbox_review",
-        has_failed,
-        {True: "fail_demo", False: "mark_waiting_for_review"},
+        route_after_sandbox_review,
+        {
+            "mark_waiting_for_review": "mark_waiting_for_review",
+            "begin_technical_repair": "begin_technical_repair",
+            "fail_demo": "fail_demo",
+        },
     )
     builder.add_edge("mark_waiting_for_review", "save_waiting_review_state")
     builder.add_edge("save_waiting_review_state", "request_video_review")
@@ -411,9 +559,19 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     )
     builder.add_edge("begin_revision", "revise_project")
     builder.add_edge("revise_project", "validate_project")
-    builder.add_edge("approve_project", "begin_sandbox_render")
+    builder.add_edge("approve_project", "validate_project")
     builder.add_edge("begin_sandbox_render", "sandbox_render")
-    builder.add_edge("sandbox_render", "save_project_state")
+    builder.add_conditional_edges(
+        "sandbox_render",
+        route_after_sandbox_render,
+        {
+            "save_project_state": "save_project_state",
+            "begin_technical_repair": "begin_technical_repair",
+            "fail_demo": "fail_demo",
+        },
+    )
+    builder.add_edge("begin_technical_repair", "repair_project")
+    builder.add_edge("repair_project", "validate_project")
     builder.add_edge("fail_demo", "save_project_state")
     builder.add_edge("save_project_state", END)
 

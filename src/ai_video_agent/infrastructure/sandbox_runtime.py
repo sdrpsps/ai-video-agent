@@ -25,6 +25,11 @@ class SandboxToolResult:
     stdout: str
     stderr: str
 
+    @property
+    def exited_with_error(self) -> bool:
+        # 124 及以上包含超时、命令不可用和信号退出。
+        return self.exit_code is not None and 0 < self.exit_code < 124
+
 
 def run_sandbox_tool(
     sandbox: SandboxSync, name: str, command: str, timeout_seconds: int

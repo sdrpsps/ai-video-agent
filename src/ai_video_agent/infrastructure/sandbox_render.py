@@ -26,7 +26,7 @@ PREPARE_COMMAND = "mkdir -p vendor output && cp /opt/course-assets/gsap.min.js v
 # HyperFrames 渲染读取自己的浏览器变量。现有镜像通过 Puppeteer 变量提供 Chromium。
 RENDER_COMMAND = (
     'HYPERFRAMES_BROWSER_PATH="${HYPERFRAMES_BROWSER_PATH:-${PUPPETEER_EXECUTABLE_PATH:-}}" '
-    "hyperframes render --quality draft --fps 30 --output output/final.mp4"
+    "hyperframes render --quality draft --fps 30 --strict --output output/final.mp4"
 )
 
 
@@ -43,16 +43,23 @@ class SandboxRenderResult:
     network_default_action: str
     destroyed_after_run: bool
     error: str | None
+    attempt: int = 1
 
     @property
     def ok(self) -> bool:
         return self.destroyed_after_run and self.output_path is not None and self.error is None
 
     def to_dict(self) -> dict[str, object]:
-        return {**asdict(self), "ok": self.ok}
+        return {**asdict(self), "ok": self.ok, "repairable": self.repairable}
+
+    @property
+    def repairable(self) -> bool:
+        return self.destroyed_after_run and any(
+            tool.name == "render" and tool.exited_with_error for tool in self.tools
+        )
 
 
-def run_sandbox_render(paths: RunPaths) -> SandboxRenderResult:
+def run_sandbox_render(paths: RunPaths, *, attempt: int = 1) -> SandboxRenderResult:
     settings = load_sandbox_settings()
     sandbox = None
     destroyed = False
@@ -115,9 +122,10 @@ def run_sandbox_render(paths: RunPaths) -> SandboxRenderResult:
         remote_project_path=str(PROJECT_ROOT),
         uploaded_file_count=uploaded,
         tools=tuple(tools),
-        render_report_path=str(paths.sandbox_render_report),
+        render_report_path=str(paths.sandbox_render_attempt_report(attempt)),
         output_path=output,
         network_default_action=settings.review_network_policy,
         destroyed_after_run=destroyed,
         error=error,
+        attempt=attempt,
     )

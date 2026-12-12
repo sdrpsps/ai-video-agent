@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import {
   STAGES,
   finalVideoUrl,
+  repairStageLabel,
   resumeVideoWorkflow,
   reviewAssetUrl,
   streamVideoWorkflow,
@@ -25,6 +26,25 @@ type PausedTask = { threadId: string; runId: string; prompt: DesignPrompt };
 function formatElapsed(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   return `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function ArtifactPaths({ label, paths, latest }: {
+  label: string;
+  paths?: string[];
+  latest?: string | null;
+}) {
+  const files = paths?.length ? paths : latest ? [latest] : [];
+  if (!files.length) return null;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        <ul className="artifact-list">
+          {files.map((path) => <li key={path}><code>{path}</code></li>)}
+        </ul>
+      </dd>
+    </div>
+  );
 }
 
 export default function App() {
@@ -157,13 +177,14 @@ export default function App() {
     }
   }
 
+  const technicalStage = repairStageLabel(workflow.stage);
   const stageLabel = status === "failed"
     ? "任务失败"
-    : stageIndex >= 0
+    : technicalStage ?? (stageIndex >= 0
       ? STAGES[stageIndex][1]
       : running
         ? "正在提交"
-        : "等待提交";
+        : "等待提交");
 
   return (
     <>
@@ -267,7 +288,7 @@ export default function App() {
             </div>
             <ol className="stages">
               {STAGES.map(([stage, label], index) => {
-                  const active = (running || waiting || reviewing) && stageIndex === index;
+                const active = !technicalStage && (running || waiting || reviewing) && stageIndex === index;
                 const done = index <= stageIndex && !active &&
                   (stage !== "REVISING" || (workflow.review_count ?? 0) > 0);
                 return (
@@ -384,11 +405,13 @@ export default function App() {
               {workflow.timeline_duration_seconds != null && workflow.timeline_duration_seconds > 0 && (
                 <div><dt>时间轴总时长</dt><dd>{workflow.timeline_duration_seconds} 秒</dd></div>
               )}
-              {workflow.sandbox_review_report_path && (
-                <div><dt>沙箱审核报告</dt><dd><code>{workflow.sandbox_review_report_path}</code></dd></div>
-              )}
-              {workflow.sandbox_render_report_path && (
-                <div><dt>沙箱渲染报告</dt><dd><code>{workflow.sandbox_render_report_path}</code></dd></div>
+              <ArtifactPaths label="沙箱审核报告" paths={workflow.sandbox_review_report_paths}
+                latest={workflow.sandbox_review_report_path} />
+              <ArtifactPaths label="沙箱渲染报告" paths={workflow.sandbox_render_report_paths}
+                latest={workflow.sandbox_render_report_path} />
+              <ArtifactPaths label="技术错误诊断" paths={workflow.technical_error_paths} />
+              {workflow.repair_count !== undefined && (
+                <div><dt>技术修复次数</dt><dd>{workflow.repair_count} / 2</dd></div>
               )}
               {workflow.output_path && (
                 <div><dt>最终视频文件</dt><dd><code>{workflow.output_path}</code></dd></div>

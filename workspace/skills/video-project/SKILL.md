@@ -63,8 +63,9 @@ video-root: duration=12.375
     └── ...与 VideoSpec 中的场景一一对应
 ```
 
-Agent 只生成文本工程。由外层 Python 复制 WAV，字幕直接写入场景 HTML。
-不要创建 WAV 占位文件、独立字幕文件、图片、网络素材或渲染输出。
+Agent 只生成目录树列出的文本文件，字幕直接写入场景 HTML。
+由外层 Python 创建 `assets/audio/` 并复制 WAV。
+不要创建资产目录、占位文件、独立字幕文件、图片、网络素材或渲染输出。
 `vendor/gsap.min.js` 由沙箱从镜像复制，审核完成后下载到本地工程。
 
 ## `package.json`
@@ -80,7 +81,7 @@ Agent 只生成文本工程。由外层 Python 复制 WAV，字幕直接写入�
     "dev": "npx --yes hyperframes@0.9.19 preview",
     "timeline": "npx --yes hyperframes@0.9.19 timeline --json",
     "snapshot": "npx --yes hyperframes@0.9.19 snapshot --at 2,6,10,14 --output output/snapshots",
-    "render": "npx --yes hyperframes@0.9.19 render --quality draft --fps 30 --output output/preview.mp4"
+    "render": "npx --yes hyperframes@0.9.19 render --quality draft --fps 30 --strict --output output/preview.mp4"
   }
 }
 ```

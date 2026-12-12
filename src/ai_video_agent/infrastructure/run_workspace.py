@@ -29,6 +29,15 @@ class RunPaths:
     final_video: Path
     video_project_skill: Path
 
+    def sandbox_review_attempt_report(self, attempt: int) -> Path:
+        return self.sandbox_review_report.with_name(f"sandbox-review-attempt-{attempt}.json")
+
+    def sandbox_render_attempt_report(self, attempt: int) -> Path:
+        return self.sandbox_render_report.with_name(f"sandbox-render-attempt-{attempt}.json")
+
+    def technical_error_report(self, number: int) -> Path:
+        return self.sandbox_render_report.with_name(f"technical-error-{number}.md")
+
 
 def resolve_run_paths(run_id: str | None) -> RunPaths:
     """根据业务 Run ID 定位本次任务的输入和产物。"""

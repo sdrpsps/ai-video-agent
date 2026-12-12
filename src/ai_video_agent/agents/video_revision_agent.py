@@ -9,10 +9,15 @@ from langchain_core.messages import HumanMessage
 from langchain_core.runnables import RunnableConfig
 
 from ai_video_agent.agents.video_project_agent import _tool_calls, _used_file_tool
+from ai_video_agent.infrastructure.audio_assets import load_audio_manifest, validate_manifest_against_spec
 from ai_video_agent.infrastructure.model import create_model
 from ai_video_agent.infrastructure.project_backend import VideoRevisionBackend
 from ai_video_agent.infrastructure.run_workspace import resolve_run_paths
-from ai_video_agent.infrastructure.video_project import VideoProjectSummary, validate_video_project
+from ai_video_agent.infrastructure.video_project import (
+    VideoProjectSummary,
+    load_video_spec,
+    validate_video_project,
+)
 
 SYSTEM_PROMPT = """
 你负责根据人工审核反馈修改已有的有声 HyperFrames 工程。
@@ -37,13 +42,23 @@ def create_video_revision_agent(root: Path):
 
 
 def revise_video_project(
-    *, run_id: str, feedback: str, config: RunnableConfig | None = None
+    *, run_id: str, feedback: str, config: RunnableConfig | None = None, validate_output: bool = True
 ) -> VideoProjectSummary:
-    """在副本中修改，验证成功后应用 HTML 变化。"""
+    """在副本中修改，工程契约可交由工作流统一验证。"""
     if not feedback.strip():
         raise ValueError("审核修改反馈不能为空")
     paths = resolve_run_paths(run_id)
-    original = validate_video_project(paths)
+    if validate_output:
+        original = validate_video_project(paths)
+    else:
+        spec = load_video_spec(paths)
+        manifest = load_audio_manifest(paths)
+        validate_manifest_against_spec(manifest, spec)
+        original = VideoProjectSummary(
+            project_path=str(paths.video_project),
+            scene_ids=tuple(scene.scene_id for scene in spec.scenes),
+            duration_seconds=manifest.total_duration_seconds,
+        )
     project = paths.video_project
     html_files = (
         Path("index.html"),
@@ -76,7 +91,8 @@ def revise_video_project(
             if not _used_file_tool(calls, "read_file", required):
                 raise RuntimeError(f"审核修改 Agent 没有读取 {required}")
 
-        validate_video_project(replace(paths, video_project=draft))
+        if validate_output:
+            validate_video_project(replace(paths, video_project=draft))
         before = {path: (project / path).read_bytes() for path in html_files}
         changed = [path for path in html_files if (draft / path).read_bytes() != before[path]]
         if not changed:
@@ -90,7 +106,7 @@ def revise_video_project(
             for path in changed:
                 (draft / path).replace(project / path)
                 installed.append(path)
-            return validate_video_project(paths)
+            return validate_video_project(paths) if validate_output else original
         except (OSError, ValueError):
             for path in installed:
                 restored = draft / path

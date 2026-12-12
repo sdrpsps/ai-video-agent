@@ -31,7 +31,8 @@ SYSTEM_PROMPT = """
 Skill 后，先完整读取 SKILL.md，再读取 /video-spec.md、/design.md 和
 /audio-manifest.json。严格按照 Skill 中的工程目录、时间轴、Composition、文件和完成条件生成
 /video-project/。以音频清单的实测时长排定画面和配音时间窗口，计算每幕的累计起点及工程总时长。
-把每幕 narration 原样写入整幕字幕。外层 Python 会复制 WAV，Agent 只在顶层 HTML 引用音频路径。
+把每幕 narration 原样写入整幕字幕。外层 Python 会创建 assets/audio 并复制 WAV，
+Agent 只在顶层 HTML 引用音频路径。不要创建资产目录、vendor、output 或占位文件。
 在 index.html 使用 <script src="vendor/gsap.min.js"></script> 加载 GSAP。
 沙箱会提供该文件，工程 HTML 使用本地资源。
 
@@ -79,7 +80,7 @@ def _used_file_tool(
 
 
 def generate_video_project(
-    *, run_id: str, config: RunnableConfig | None = None
+    *, run_id: str, config: RunnableConfig | None = None, validate_output: bool = True
 ) -> tuple[VideoProjectSummary, list[str]]:
     """负责准备目录，运行Agent检查执行过程，验收生成成果，
     最后返回工程摘要和工具调用记录。"""
@@ -144,11 +145,16 @@ def generate_video_project(
             raise RuntimeError(f"DeepAgent 写入后没有读回 {filename}")
 
     stage_audio_assets_for_project(manifest, paths)
-    summary = validate_video_project(paths)
-
-    print(
-        "[video-project] 有声工程检查通过，"
-        f"{len(summary.scene_ids)} 幕，{summary.duration_seconds:g} 秒"
-    )
-
+    if validate_output:
+        summary = validate_video_project(paths)
+        print(
+            "[video-project] 有声工程检查通过，"
+            f"{len(summary.scene_ids)} 幕，{summary.duration_seconds:g} 秒"
+        )
+    else:
+        summary = VideoProjectSummary(
+            project_path=str(paths.video_project),
+            scene_ids=tuple(scene.scene_id for scene in spec.scenes),
+            duration_seconds=manifest.total_duration_seconds,
+        )
     return summary, [str(call["name"]) for call in calls]

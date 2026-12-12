@@ -39,6 +39,14 @@ class VideoProjectSummary:
     duration_seconds: float
 
 
+class VideoProjectValidationError(ValueError):
+    """标记当前错误是否能通过编辑工程源码修复。"""
+
+    def __init__(self, message: str, *, repairable: bool) -> None:
+        super().__init__(message)
+        self.repairable = repairable
+
+
 class _TagCollector(HTMLParser):
     """收集标签、父节点和字幕文本，用于静态检查工程结构。"""
 
@@ -107,6 +115,8 @@ def load_video_spec(paths: RunPaths) -> VideoSpec:
     """读取 Markdown VideoSpec，并转换为稳定的业务对象。"""
 
     try:
+        if paths.video_spec.is_symlink():
+            raise ValueError("video-spec.md 必须位于当前任务内")
         markdown = paths.video_spec.read_text(encoding="utf-8")
     except OSError as error:
         # 把底层读取错误转成课程领域中更容易理解的错误，同时保留原始异常链。
@@ -129,23 +139,27 @@ def _require_files(spec: VideoSpec, project_path: Path) -> None:
         project_path / "build-report.md",
     }
 
-    # 场景文件不能写死：VideoSpec 有几幕，就动态加入几个期望文件。
-    required.update(
+    scenes = {
         project_path / "compositions" / f"{scene.scene_id}.html"
         for scene in spec.scenes
-    )
+    }
+    if any(path.is_symlink() for path in (*required, *scenes)):
+        raise VideoProjectValidationError("工程源码不能是符号链接", repairable=False)
 
     # 错误信息只显示相对于 video-project 的路径，学生更容易在工程树中定位。
     missing = sorted(
         path.relative_to(project_path).as_posix()
-        for path in required
+        for path in required | scenes
         if not path.is_file()
     )
     if missing:
-        raise ValueError("视频工程缺少文件：" + "、".join(missing))
+        raise VideoProjectValidationError(
+            "视频工程缺少文件：" + "、".join(missing),
+            repairable=all(path.is_file() for path in scenes),
+        )
 
 
-def _load_json(project_path: Path, filename: str) -> dict[str, object]:
+def _load_json(project_path: Path, filename: str, required: str) -> dict[str, object]:
     """读取一个顶层 JSON 配置，并确保其根结构是对象。"""
 
     path = project_path / filename
@@ -153,18 +167,20 @@ def _load_json(project_path: Path, filename: str) -> dict[str, object]:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         # 同时捕获“文件读不到”和“JSON 语法错误”，对上层都表示配置不可用。
-        raise ValueError(f"{filename} 不是可读取的 JSON：{error}") from error
+        raise ValueError(f"{filename} 不是可读取的 JSON：{error}。{required}") from error
 
     # package.json 等配置的顶层应该是 { ... }，不接受数组、字符串或数字。
     if not isinstance(value, dict):
-        raise ValueError(f"{filename} 顶层必须是对象")
+        raise ValueError(f"{filename} 顶层必须是对象。{required}")
     return value
 
 
 def _validate_configuration(project_path: Path) -> None:
     """检查工程配置是否遵守本课锁定的 HyperFrames 契约。"""
 
-    package = _load_json(project_path, "package.json")
+    package = _load_json(
+        project_path, "package.json", "scripts 须包含锁定 HyperFrames 0.9.19 的 dev、timeline、snapshot 和 render。"
+    )
     scripts = package.get("scripts")
     if not isinstance(scripts, dict):
         raise ValueError("package.json 缺少 scripts")
@@ -176,12 +192,12 @@ def _validate_configuration(project_path: Path) -> None:
         if not isinstance(command, str) or "hyperframes@0.9.19" not in command:
             raise ValueError(f"package.json 的 {name} 没有锁定 HyperFrames 0.9.19")
 
-    config = _load_json(project_path, "hyperframes.json")
+    config = _load_json(project_path, "hyperframes.json", "authoringSkill 须为 general-video。")
     # authoringSkill 记录这个工程采用哪套创作规范，不是 Python 导入路径。
     if config.get("authoringSkill") != "general-video":
         raise ValueError("hyperframes.json 缺少 general-video authoringSkill")
 
-    meta = _load_json(project_path, "meta.json")
+    meta = _load_json(project_path, "meta.json", "必须包含字符串 id 和 name。")
     # id 和 name 是工程的最小身份信息，不只检查键存在，还要检查值的类型。
     if not isinstance(meta.get("id"), str) or not isinstance(meta.get("name"), str):
         raise ValueError("meta.json 必须包含字符串 id 和 name")
@@ -448,16 +464,25 @@ def validate_video_project(paths: RunPaths) -> VideoProjectSummary:
 
     # 验收顺序从“输入契约”到“文件存在”，再到“文件内容正确”。
     # 前一步不通过就立即抛错，避免后面出现更难理解的连锁错误。
-    spec = load_video_spec(paths)
-    manifest = load_audio_manifest(paths)
-    validate_manifest_against_spec(manifest, spec)
     project_path = paths.video_project
+    try:
+        if project_path.is_symlink() or (project_path / "compositions").is_symlink():
+            raise ValueError("工程和场景目录必须位于当前任务内")
+        spec = load_video_spec(paths)
+        manifest = load_audio_manifest(paths)
+        validate_manifest_against_spec(manifest, spec)
+        _validate_audio_assets(manifest, paths)
+    except (OSError, ValueError) as error:
+        raise VideoProjectValidationError(str(error), repairable=False) from error
+
     _require_files(spec, project_path)
-    _validate_audio_assets(manifest, paths)
-    _validate_configuration(project_path)
-    _validate_index(manifest, project_path)
-    _validate_scenes(spec, manifest, project_path)
-    _validate_report(spec, project_path)
+    try:
+        _validate_configuration(project_path)
+        _validate_index(manifest, project_path)
+        _validate_scenes(spec, manifest, project_path)
+        _validate_report(spec, project_path)
+    except (OSError, ValueError) as error:
+        raise VideoProjectValidationError(str(error), repairable=True) from error
 
     # 只有上面所有检查都没有抛出异常，才会返回这份摘要。
     # 命令入口用它向学生输出工程路径、场景列表和总时长。

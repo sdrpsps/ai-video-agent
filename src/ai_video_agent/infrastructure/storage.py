@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 from ai_video_agent.config.settings import PROJECT_ROOT
@@ -66,12 +67,31 @@ def _save_sandbox_report(target: Path, report: dict[str, object]) -> str:
     return str(target)
 
 
-def save_sandbox_review_report(paths: RunPaths, report: dict[str, object]) -> str:
-    return _save_sandbox_report(paths.sandbox_review_report, report)
+def save_sandbox_review_report(
+    paths: RunPaths, report: dict[str, object], *, attempt: int = 1
+) -> str:
+    return _save_sandbox_report(paths.sandbox_review_attempt_report(attempt), report)
 
 
-def save_sandbox_render_report(paths: RunPaths, report: dict[str, object]) -> str:
-    return _save_sandbox_report(paths.sandbox_render_report, report)
+def save_sandbox_render_report(
+    paths: RunPaths, report: dict[str, object], *, attempt: int = 1
+) -> str:
+    return _save_sandbox_report(paths.sandbox_render_attempt_report(attempt), report)
+
+
+def save_technical_error_report(
+    paths: RunPaths, *, number: int, source: str, message: str, details: Mapping[str, object]
+) -> str:
+    target = paths.technical_error_report(number)
+    if target.is_symlink() or target.parent.is_symlink():
+        raise ValueError("技术诊断必须保存在当前任务目录")
+    report = json.dumps(dict(details), ensure_ascii=False, indent=2, sort_keys=True)
+    content = (
+        f"# 技术错误 {number}\n\n来源：{source}\n\n"
+        f"## 诊断\n\n{message}\n\n## 检查报告\n\n```json\n{report}\n```\n"
+    )
+    _write_if_changed(target, content)
+    return str(target)
 
 
 def save_design_artifact(paths: RunPaths, choice: DesignChoiceResponse) -> str:

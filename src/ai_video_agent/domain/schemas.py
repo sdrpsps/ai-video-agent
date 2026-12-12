@@ -4,6 +4,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from ai_video_agent.domain.video_review import ReviewDecision
 
+MAX_REPAIR_COUNT = 2
+RepairSource = Literal["validation", "sandbox_review", "sandbox_render"]
+RepairTarget = Literal["sandbox_review", "sandbox_render"]
+
 Stage = Literal[
     "RECEIVED",
     "WAITING_FOR_DESIGN",
@@ -13,12 +17,17 @@ Stage = Literal[
     "BUILDING",
     "PROJECT_READY",
     "VALIDATING",
+    "VALIDATION_FAILED",
     "REVIEWING",
+    "REVIEW_FAILED",
     "REVIEW_READY",
     "WAITING_FOR_REVIEW",
     "REVISING",
     "APPROVED",
     "RENDERING",
+    "RENDER_FAILED",
+    "REPAIRING",
+    "RENDERING_RETRY",
     "COMPLETED",
     "FAILED",
 ]
@@ -41,12 +50,21 @@ class VideoState(TypedDict):
     project_path: str | None
     timeline_duration_seconds: float
     sandbox_review_report_path: str | None
+    sandbox_review_report_paths: list[str]
     review_snapshot_paths: list[str]
     preview_vendor_path: str | None
     review_decision: ReviewDecision | Literal["pending"]
     review_feedback: str | None
     review_count: int
     sandbox_render_report_path: str | None
+    sandbox_render_report_paths: list[str]
+    technical_error_paths: list[str]
+    repair_diagnostic_path: str | None
+    repair_source: RepairSource | None
+    repair_resume_target: RepairTarget
+    repair_count: int
+    review_attempt: int
+    render_attempt: int
     output_path: str | None
     stage: Stage
     scene_count: int

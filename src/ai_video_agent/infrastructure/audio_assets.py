@@ -50,15 +50,26 @@ def project_audio_directory(paths: RunPaths) -> Path:
 def stage_audio_assets_for_project(manifest: AudioManifest, paths: RunPaths) -> None:
     """将本次任务的 WAV 复制到工程内，供 HyperFrames 通过相对路径播放。"""
     target_root = project_audio_directory(paths)
-    target_root.mkdir(parents=True, exist_ok=True)
-    expected = {f"{scene.scene_id}.wav" for scene in manifest.scenes}
-    for child in target_root.iterdir():
-        if child.is_symlink() or not child.is_file() or child.name not in expected:
-            raise ValueError(f"工程音频目录包含非预期项：{child.name}")
-
-    for scene in manifest.scenes:
-        source = paths.root / scene.audio_path
-        shutil.copyfile(source, target_root / source.name)
+    if target_root.exists() and not target_root.is_dir():
+        raise ValueError("工程音频路径不是目录")
+    with TemporaryDirectory(dir=paths.root, prefix=".project-audio-") as staging:
+        draft = Path(staging) / "audio"
+        backup = Path(staging) / "previous"
+        draft.mkdir()
+        for scene in manifest.scenes:
+            source = paths.root / scene.audio_path
+            if paths.audio_root.is_symlink() or source.is_symlink() or not source.is_file():
+                raise ValueError(f"缺少有效音频文件：{scene.audio_path}")
+            shutil.copyfile(source, draft / source.name)
+        target_root.parent.mkdir(exist_ok=True)
+        if target_root.exists():
+            target_root.replace(backup)
+        try:
+            draft.replace(target_root)
+        except OSError:
+            if backup.exists():
+                backup.replace(target_root)
+            raise
 
 
 def _publish_audio(paths: RunPaths, staged_audio: Path, staged_manifest: Path) -> None:

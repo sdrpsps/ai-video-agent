@@ -82,6 +82,8 @@ def read_values(thread_state: ThreadState) -> Mapping[str, object]:
         errors = values.get("errors")
         message = "\n".join(map(str, errors)) if isinstance(errors, list) else ""
         message = message or "视频任务执行失败"
+        if diagnostic := values.get("repair_diagnostic_path"):
+            message += f"\n技术错误诊断：{diagnostic}"
         if report := values.get("sandbox_render_report_path"):
             message += f"\n沙箱渲染报告：{report}"
         raise RuntimeError(message)
@@ -191,8 +193,18 @@ def main() -> None:
     if isinstance(snapshots := result.get("review_snapshot_paths"), list):
         for path in snapshots:
             print(f"审核截图：{path}")
-    if isinstance(report := result.get("sandbox_render_report_path"), str):
-        print(f"沙箱渲染报告：{report}")
+    print(f"技术修复次数：{result.get('repair_count', 0)}")
+    for label, history_key, latest_key in (
+        ("沙箱审核报告", "sandbox_review_report_paths", "sandbox_review_report_path"),
+        ("沙箱渲染报告", "sandbox_render_report_paths", "sandbox_render_report_path"),
+        ("技术错误诊断", "technical_error_paths", "repair_diagnostic_path"),
+    ):
+        history = result.get(history_key)
+        if isinstance(history, list) and history:
+            for path in history:
+                print(f"{label}：{path}")
+        elif isinstance(path := result.get(latest_key), str):
+            print(f"{label}：{path}")
     if isinstance(output := result.get("output_path"), str):
         print(f"最终视频：{output}")
     print(f"当前阶段：{result.get('stage')}")

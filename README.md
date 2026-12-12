@@ -85,10 +85,12 @@ uv run ai-video-sandbox-check
 
 ### 视频工程审核
 
-设计确认后，工作流生成工程并在本地校验。随后用 SDK 上传工程文件和 WAV，在沙箱中加载镜像自带的 GSAP，运行 `hyperframes snapshot`，下载四张 PNG 和用于 Studio 预览的 `vendor/gsap.min.js`。审核报告位于任务目录的 `reports/sandbox-review.json`，截图位于 `review/`。工作流在 `WAITING_FOR_REVIEW` 暂停，网页直接展示四张截图。
+设计确认后，工作流生成工程并在本地校验。随后用 SDK 上传工程文件和 WAV，在沙箱中加载镜像自带的 GSAP，运行 `hyperframes snapshot`，下载四张 PNG 和用于 Studio 预览的 `vendor/gsap.min.js`。每次审核的报告写入 `reports/sandbox-review-attempt-<n>.json`，当前截图位于 `review/`。工作流在 `WAITING_FOR_REVIEW` 暂停，网页直接展示四张截图。
 
 反馈修改需要填写具体的画面意见，最多 2,000 个字符。Agent 在同一任务内修改画面 HTML，沿用分镜、配音和时间轴，校验后用新的沙箱重新截图。课程允许修改一轮，第二次审核只提供通过选项。
 
-通过审核后，原 Thread 进入 `APPROVED`，随后创建新沙箱渲染。视频写入 `video-project/output/final.mp4`，渲染报告写入 `reports/sandbox-render.json`。两项落盘后，任务进入 `COMPLETED`，网页提供播放器和下载按钮，CLI 打印文件路径。渲染命令的默认超时为 600 秒，可用 `SANDBOX_RENDER_TIMEOUT_SECONDS` 调整。
+通过审核后，原 Thread 进入 `APPROVED`，重新校验工程，再创建新沙箱执行严格渲染。视频写入 `video-project/output/final.mp4`，每次渲染的报告写入 `reports/sandbox-render-attempt-<n>.json`。两项落盘后，任务进入 `COMPLETED`，网页提供播放器和下载按钮，CLI 打印文件路径。渲染命令的默认超时为 600 秒，可用 `SANDBOX_RENDER_TIMEOUT_SECONDS` 调整。
+
+本地校验、沙箱截图和严格渲染共享两次自动技术修复机会，与人工反馈修改独立计数。每次技术失败写入 `reports/technical-error-<n>.md`。修复 Agent 根据诊断编辑源码，随后重新校验，再回到截图或渲染。音频契约损坏、沙箱启动或下载异常、修复额度耗尽时，任务进入 `FAILED`。
 
 审核和渲染都使用 `SANDBOX_REVIEW_NETWORK_POLICY`，默认 `inherit`，由 OpenSandbox Server 管理 Docker 网络和出站访问。使用 `bridge` 的 Server 可显式设置 `deny` 来限制沙箱出站。
