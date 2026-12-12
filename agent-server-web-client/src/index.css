@@ -279,6 +279,15 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 
+.final-video video {
+  display: block;
+  width: min(100%, 360px);
+  aspect-ratio: 9 / 16;
+  margin: 16px auto 0;
+  background: #101311;
+  border-radius: 7px;
+}
+
 .artifact-list {
   display: grid;
   gap: 4px;

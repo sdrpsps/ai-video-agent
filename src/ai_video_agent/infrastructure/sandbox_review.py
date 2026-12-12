@@ -1,22 +1,21 @@
 """上传当前任务的工程，在短命沙箱中生成并下载审核截图。"""
 
 from dataclasses import asdict, dataclass
-from datetime import timedelta
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
-from time import monotonic
 
 from opensandbox.exceptions import SandboxException
-from opensandbox.models.execd import RunCommandOpts
 from opensandbox.models.filesystem import DirectoryListEntry, WriteEntry
-from opensandbox.models.sandboxes import NetworkPolicy
 from opensandbox.sync.sandbox import SandboxSync
 
 from ai_video_agent.config.settings import load_sandbox_settings
 from ai_video_agent.infrastructure.run_workspace import RunPaths
 from ai_video_agent.infrastructure.sandbox_runtime import (
     SANDBOX_WORKING_DIRECTORY,
+    SandboxToolResult,
     create_sandbox,
+    project_network_policy,
+    run_sandbox_tool,
 )
 
 PROJECT_ROOT = PurePosixPath(SANDBOX_WORKING_DIRECTORY)
@@ -33,17 +32,6 @@ ROOT_UPLOAD_FILES = (
     "package.json",
 )
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-
-
-@dataclass(frozen=True)
-class SandboxToolResult:
-    name: str
-    command: str
-    timeout_seconds: int
-    duration_seconds: float
-    exit_code: int | None
-    stdout: str
-    stderr: str
 
 
 @dataclass(frozen=True)
@@ -99,26 +87,10 @@ def collect_project_files(project_root: Path) -> list[WriteEntry]:
     return entries
 
 
-def _run_tool(
-    sandbox: SandboxSync, name: str, command: str, timeout_seconds: int
-) -> SandboxToolResult:
-    started = monotonic()
-    execution = sandbox.commands.run(
-        command,
-        opts=RunCommandOpts(
-            working_directory=str(PROJECT_ROOT),
-            timeout=timedelta(seconds=timeout_seconds),
-        ),
-    )
-    return SandboxToolResult(
-        name=name,
-        command=command,
-        timeout_seconds=timeout_seconds,
-        duration_seconds=round(monotonic() - started, 3),
-        exit_code=execution.exit_code,
-        stdout=execution.text,
-        stderr="\n".join(message.text.rstrip("\r\n") for message in execution.logs.stderr),
-    )
+def upload_project_files(sandbox: SandboxSync, files: list[WriteEntry]) -> None:
+    directories = (PROJECT_ROOT / "compositions", PROJECT_ROOT / "assets", PROJECT_ROOT / "assets/audio")
+    sandbox.files.create_directories([WriteEntry(path=str(path), mode=755) for path in directories])
+    sandbox.files.write_files(files)
 
 
 def _download_artifacts(
@@ -174,17 +146,12 @@ def run_sandbox_review(paths: RunPaths) -> SandboxReviewResult:
     tool_results: list[SandboxToolResult] = []
     vendor = None
     snapshots: tuple[str, ...] = ()
-    network_policy = (
-        NetworkPolicy(defaultAction="deny", egress=[])
-        if settings.review_network_policy == "deny"
-        else None
-    )
     try:
         files = collect_project_files(paths.video_project)
-        sandbox = create_sandbox(settings, operation="sandbox-review", network_policy=network_policy)
-        directories = (PROJECT_ROOT / "compositions", PROJECT_ROOT / "assets", PROJECT_ROOT / "assets/audio")
-        sandbox.files.create_directories([WriteEntry(path=str(path), mode=755) for path in directories])
-        sandbox.files.write_files(files)
+        sandbox = create_sandbox(
+            settings, operation="sandbox-review", network_policy=project_network_policy(settings)
+        )
+        upload_project_files(sandbox, files)
         uploaded = len(files)
         commands = (
             (
@@ -199,7 +166,7 @@ def run_sandbox_review(paths: RunPaths) -> SandboxReviewResult:
             ),
         )
         for name, command, timeout in commands:
-            tool = _run_tool(sandbox, name, command, timeout)
+            tool = run_sandbox_tool(sandbox, name, command, timeout)
             tool_results.append(tool)
             if tool.exit_code != 0:
                 detail = tool.stderr or tool.stdout or "命令没有返回可读日志"

@@ -24,10 +24,12 @@ from ai_video_agent.domain.video_review import (
     ReviewInterruptPayload,
 )
 from ai_video_agent.infrastructure.run_workspace import prepare_run_workspace, resolve_run_paths
+from ai_video_agent.infrastructure.sandbox_render import run_sandbox_render
 from ai_video_agent.infrastructure.sandbox_review import run_sandbox_review
 from ai_video_agent.infrastructure.storage import (
     save_design_artifact,
     save_project_state,
+    save_sandbox_render_report,
     save_sandbox_review_report,
     save_script_artifact,
 )
@@ -53,7 +55,7 @@ DESIGN_CHOICE = DesignInterruptPayload(
 )
 
 APPROVE_OPTION = ReviewDecisionOption(
-    value="approve", label="通过审核", description="批准当前版本的视频工程。",
+    value="approve", label="通过审核", description="批准当前工程并开始渲染最终视频。",
 )
 REVISION_OPTION = ReviewDecisionOption(
     value="request_revision", label="反馈修改", description="根据具体意见调整画面并重新截图。",
@@ -82,6 +84,7 @@ def initialize_run(request: VideoWorkflowInput, config: RunnableConfig) -> Video
         "review_decision": "pending",
         "review_feedback": None,
         "review_count": 0,
+        "sandbox_render_report_path": None,
         "output_path": None,
         "stage": "RECEIVED",
         "scene_count": 0,
@@ -290,6 +293,45 @@ def approve_project(state: VideoState) -> dict[str, object]:
     return {"stage": "APPROVED"}
 
 
+def begin_sandbox_render(state: VideoState) -> dict[str, object]:
+    if has_failed(state):
+        return {}
+    if state["stage"] != "APPROVED" or state.get("review_decision") != "approve":
+        return {"stage": "FAILED", "errors": ["只有通过人工审核的工程才能渲染"]}
+    return {"stage": "RENDERING", "sandbox_render_report_path": None, "output_path": None}
+
+
+def sandbox_render(state: VideoState) -> dict[str, object]:
+    if has_failed(state):
+        return {}
+    try:
+        paths = resolve_run_paths(state["run_id"])
+        if (
+            state["stage"] != "RENDERING"
+            or state.get("review_decision") != "approve"
+            or state.get("project_path") != str(paths.video_project)
+        ):
+            raise ValueError("缺少当前任务已批准的工程")
+        summary = validate_video_project(paths)
+        if summary.duration_seconds != state.get("timeline_duration_seconds"):
+            raise ValueError("待渲染工程的总时长与已审核的时间轴不一致")
+        result = run_sandbox_render(paths)
+        report_path = save_sandbox_render_report(paths, result.to_dict())
+    except (OSError, RuntimeError, ValueError) as error:
+        return {"stage": "FAILED", "errors": [f"OpenSandbox 最终渲染失败：{error}"]}
+    if not result.ok:
+        return {
+            "stage": "FAILED",
+            "sandbox_render_report_path": report_path,
+            "errors": [result.error or "最终视频产物不完整"],
+        }
+    return {
+        "stage": "COMPLETED",
+        "sandbox_render_report_path": report_path,
+        "output_path": result.output_path,
+    }
+
+
 def fail_demo(state: VideoState) -> dict[str, object]:
     """失败分支：保留错误并结束本次教学运行。"""
 
@@ -297,7 +339,7 @@ def fail_demo(state: VideoState) -> dict[str, object]:
 
 
 def build_demo_graph(*, checkpointer: Checkpointer = None):
-    """创建在设计选择和视频审核处暂停的状态图。"""
+    """创建在设计和审核时暂停、批准后渲染最终视频的工作流。"""
     builder = StateGraph(VideoState, input_schema=VideoWorkflowInput)
 
     # 节点
@@ -320,6 +362,8 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     builder.add_node("begin_revision", begin_revision)
     builder.add_node("revise_project", revise_project)
     builder.add_node("approve_project", approve_project)
+    builder.add_node("begin_sandbox_render", begin_sandbox_render)
+    builder.add_node("sandbox_render", sandbox_render)
     builder.add_node("fail_demo", fail_demo)
     builder.add_node("save_project_state", save_project_state)
 
@@ -367,7 +411,9 @@ def build_demo_graph(*, checkpointer: Checkpointer = None):
     )
     builder.add_edge("begin_revision", "revise_project")
     builder.add_edge("revise_project", "validate_project")
-    builder.add_edge("approve_project", "save_project_state")
+    builder.add_edge("approve_project", "begin_sandbox_render")
+    builder.add_edge("begin_sandbox_render", "sandbox_render")
+    builder.add_edge("sandbox_render", "save_project_state")
     builder.add_edge("fail_demo", "save_project_state")
     builder.add_edge("save_project_state", END)
 

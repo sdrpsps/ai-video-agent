@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import {
   STAGES,
+  finalVideoUrl,
   resumeVideoWorkflow,
   reviewAssetUrl,
   streamVideoWorkflow,
@@ -43,6 +44,9 @@ export default function App() {
   const waiting = status === "waiting";
   const reviewing = status === "review";
   const draftLocked = running || pausedTask !== null;
+  const finalVideo = workflow.stage === "COMPLETED" && workflow.run_id && workflow.output_path
+    ? finalVideoUrl(workflow.run_id, workflow.output_path)
+    : undefined;
 
   useEffect(() => {
     if (!running) return;
@@ -335,6 +339,18 @@ export default function App() {
           </section>
         )}
 
+        {!running && finalVideo && (
+          <section className="result final-video" aria-labelledby="final-video-title">
+            <div className="panel-header">
+              <h2 id="final-video-title">最终视频</h2>
+              <a className="text-button" href={finalVideo} download="final.mp4">下载 MP4</a>
+            </div>
+            <video controls playsInline preload="metadata" src={finalVideo}>
+              当前浏览器无法播放此 MP4。
+            </video>
+          </section>
+        )}
+
         {!running && workflow.run_id && (
           <section className="result" aria-labelledby="result-title">
             <h2 id="result-title">任务记录</h2>
@@ -370,6 +386,12 @@ export default function App() {
               )}
               {workflow.sandbox_review_report_path && (
                 <div><dt>沙箱审核报告</dt><dd><code>{workflow.sandbox_review_report_path}</code></dd></div>
+              )}
+              {workflow.sandbox_render_report_path && (
+                <div><dt>沙箱渲染报告</dt><dd><code>{workflow.sandbox_render_report_path}</code></dd></div>
+              )}
+              {workflow.output_path && (
+                <div><dt>最终视频文件</dt><dd><code>{workflow.output_path}</code></dd></div>
               )}
               {!!workflow.review_snapshot_paths?.length && (
                 <div>

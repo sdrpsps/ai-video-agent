@@ -12,9 +12,11 @@ export const STAGES = [
   ["WAITING_FOR_REVIEW", "等待视频审核"],
   ["REVISING", "按反馈修改画面"],
   ["APPROVED", "审核通过"],
+  ["RENDERING", "沙箱渲染最终视频"],
+  ["COMPLETED", "视频生成完成"],
 ] as const;
 
-type Stage = (typeof STAGES)[number][0] | "COMPLETED" | "FAILED";
+type Stage = (typeof STAGES)[number][0] | "FAILED";
 
 export type WorkflowState = {
   stage?: Stage;
@@ -27,6 +29,8 @@ export type WorkflowState = {
   project_path?: string | null;
   timeline_duration_seconds?: number;
   sandbox_review_report_path?: string | null;
+  sandbox_render_report_path?: string | null;
+  output_path?: string | null;
   review_snapshot_paths?: string[];
   preview_vendor_path?: string | null;
   review_count?: number;
@@ -148,6 +152,13 @@ function isReviewPrompt(value: unknown): value is ReviewPrompt {
 export function reviewAssetUrl(runId: string, framePath: string, revision: number): string {
   const filename = framePath.split(/[\\/]/).at(-1) ?? "";
   return `/review-assets/${encodeURIComponent(runId)}/${encodeURIComponent(filename)}?revision=${revision}`;
+}
+
+export function finalVideoUrl(runId: string, outputPath: string): string | undefined {
+  if (
+    /^[0-9a-f]{32}$/.test(runId) &&
+    outputPath.replaceAll("\\", "/").endsWith(`/var/runs/${runId}/video-project/output/final.mp4`)
+  ) return `/final-assets/${runId}/final.mp4`;
 }
 
 async function requestAgentServer(path: string, body?: object): Promise<Response> {
@@ -293,7 +304,7 @@ export async function resumeVideoWorkflow(
     onState(state);
     return { state, reviewPrompt: prompt };
   }
-  if (state.stage !== "APPROVED" && state.stage !== "FAILED") {
+  if (state.stage !== "COMPLETED" && state.stage !== "FAILED") {
     throw new Error("任务仍在执行，可以稍后重新查看进度。");
   }
   onState(state);

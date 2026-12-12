@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from datetime import timedelta
+from time import monotonic
 
 from opensandbox.config import ConnectionConfigSync
 from opensandbox.models.execd import RunCommandOpts
@@ -12,6 +13,45 @@ from ai_video_agent.config.settings import SandboxSettings, load_sandbox_setting
 
 SANDBOX_WORKING_DIRECTORY = "/workspace/video-project"
 SANDBOX_PROBE_COMMAND = "node /opt/course/bin/sandbox-probe.mjs"
+
+
+@dataclass(frozen=True)
+class SandboxToolResult:
+    name: str
+    command: str
+    timeout_seconds: int
+    duration_seconds: float
+    exit_code: int | None
+    stdout: str
+    stderr: str
+
+
+def run_sandbox_tool(
+    sandbox: SandboxSync, name: str, command: str, timeout_seconds: int
+) -> SandboxToolResult:
+    started = monotonic()
+    execution = sandbox.commands.run(
+        command,
+        opts=RunCommandOpts(
+            working_directory=SANDBOX_WORKING_DIRECTORY,
+            timeout=timedelta(seconds=timeout_seconds),
+        ),
+    )
+    return SandboxToolResult(
+        name=name,
+        command=command,
+        timeout_seconds=timeout_seconds,
+        duration_seconds=round(monotonic() - started, 3),
+        exit_code=execution.exit_code,
+        stdout=execution.text,
+        stderr="\n".join(message.text.rstrip("\r\n") for message in execution.logs.stderr),
+    )
+
+
+def project_network_policy(settings: SandboxSettings) -> NetworkPolicy | None:
+    if settings.review_network_policy == "deny":
+        return NetworkPolicy(defaultAction="deny", egress=[])
+    return None
 
 
 @dataclass(frozen=True)
@@ -64,27 +104,18 @@ def run_sandbox_probe() -> SandboxProbeResult:
     settings = load_sandbox_settings()
     sandbox = create_sandbox(settings, operation="sandbox-probe")
     try:
-        execution = sandbox.commands.run(
-            SANDBOX_PROBE_COMMAND,
-            opts=RunCommandOpts(
-                working_directory=SANDBOX_WORKING_DIRECTORY,
-                timeout=timedelta(seconds=settings.command_timeout_seconds),
-            ),
-        )
-        stdout = execution.text
-        stderr = "\n".join(message.text.rstrip("\r\n") for message in execution.logs.stderr)
-        exit_code = execution.exit_code
-        if exit_code != 0:
-            detail = stderr or stdout or "命令没有返回可读日志"
-            raise RuntimeError(f"沙箱探测失败（exit_code={exit_code}）：{detail}")
+        tool = run_sandbox_tool(sandbox, "probe", SANDBOX_PROBE_COMMAND, settings.command_timeout_seconds)
+        if tool.exit_code != 0:
+            detail = tool.stderr or tool.stdout or "命令没有返回可读日志"
+            raise RuntimeError(f"沙箱探测失败（exit_code={tool.exit_code}）：{detail}")
 
         return SandboxProbeResult(
             sandbox_id=sandbox.id,
             image=settings.image,
             command=SANDBOX_PROBE_COMMAND,
-            exit_code=exit_code,
-            stdout=stdout,
-            stderr=stderr,
+            exit_code=tool.exit_code,
+            stdout=tool.stdout,
+            stderr=tool.stderr,
         )
     finally:
         sandbox.destroy()

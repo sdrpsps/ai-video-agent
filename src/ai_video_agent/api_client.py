@@ -81,7 +81,10 @@ def read_values(thread_state: ThreadState) -> Mapping[str, object]:
     if values.get("stage") == "FAILED":
         errors = values.get("errors")
         message = "\n".join(map(str, errors)) if isinstance(errors, list) else ""
-        raise RuntimeError(message or "视频任务执行失败")
+        message = message or "视频任务执行失败"
+        if report := values.get("sandbox_render_report_path"):
+            message += f"\n沙箱渲染报告：{report}"
+        raise RuntimeError(message)
     return values
 
 
@@ -162,8 +165,8 @@ def main() -> None:
                 result = read_values(paused)
         if result.get("run_id") != run_id or result.get("thread_id") != thread_id:
             raise RuntimeError("恢复后的任务与暂停的任务不一致")
-        if result.get("stage") not in {"WAITING_FOR_REVIEW", "APPROVED"}:
-            raise RuntimeError("工作流未在等待审核或通过审核")
+        if result.get("stage") not in {"WAITING_FOR_REVIEW", "COMPLETED"}:
+            raise RuntimeError("工作流未在等待审核或完成渲染")
         if result.get("stage") == "WAITING_FOR_REVIEW":
             ReviewInterruptPayload.model_validate(read_interrupt(paused, "video_review"))
     except TimeoutException:
@@ -188,6 +191,10 @@ def main() -> None:
     if isinstance(snapshots := result.get("review_snapshot_paths"), list):
         for path in snapshots:
             print(f"审核截图：{path}")
+    if isinstance(report := result.get("sandbox_render_report_path"), str):
+        print(f"沙箱渲染报告：{report}")
+    if isinstance(output := result.get("output_path"), str):
+        print(f"最终视频：{output}")
     print(f"当前阶段：{result.get('stage')}")
     if result.get("stage") == "WAITING_FOR_REVIEW":
         print(f"通过审核：uv run ai-video-client --thread-id {thread_id} --review-decision approve")

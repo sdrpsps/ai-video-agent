@@ -18,6 +18,7 @@ Stage = Literal[
     "WAITING_FOR_REVIEW",
     "REVISING",
     "APPROVED",
+    "RENDERING",
     "COMPLETED",
     "FAILED",
 ]
@@ -45,6 +46,7 @@ class VideoState(TypedDict):
     review_decision: ReviewDecision | Literal["pending"]
     review_feedback: str | None
     review_count: int
+    sandbox_render_report_path: str | None
     output_path: str | None
     stage: Stage
     scene_count: int

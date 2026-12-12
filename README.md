@@ -87,6 +87,8 @@ uv run ai-video-sandbox-check
 
 设计确认后，工作流生成工程并在本地校验。随后用 SDK 上传工程文件和 WAV，在沙箱中加载镜像自带的 GSAP，运行 `hyperframes snapshot`，下载四张 PNG 和用于 Studio 预览的 `vendor/gsap.min.js`。审核报告位于任务目录的 `reports/sandbox-review.json`，截图位于 `review/`。工作流在 `WAITING_FOR_REVIEW` 暂停，网页直接展示四张截图。
 
-通过审核后，任务进入 `APPROVED`。反馈修改需要填写具体的画面意见，最多 2,000 个字符。Agent 在同一任务内修改画面 HTML，沿用分镜、配音和时间轴，校验后用新的沙箱重新截图。课程允许修改一轮，第二次审核只提供通过选项。
+反馈修改需要填写具体的画面意见，最多 2,000 个字符。Agent 在同一任务内修改画面 HTML，沿用分镜、配音和时间轴，校验后用新的沙箱重新截图。课程允许修改一轮，第二次审核只提供通过选项。
 
-审核默认使用 `SANDBOX_REVIEW_NETWORK_POLICY=deny`，需要 Server 的 Docker 网络为 `bridge`。对于使用自定义 Docker 网络且不支持 `networkPolicy` 的 Server，可显式设置 `SANDBOX_REVIEW_NETWORK_POLICY=inherit`。这时出站访问由现有 Docker 网络和宿主机规则决定。
+通过审核后，原 Thread 进入 `APPROVED`，随后创建新沙箱渲染。视频写入 `video-project/output/final.mp4`，渲染报告写入 `reports/sandbox-render.json`。两项落盘后，任务进入 `COMPLETED`，网页提供播放器和下载按钮，CLI 打印文件路径。渲染命令的默认超时为 600 秒，可用 `SANDBOX_RENDER_TIMEOUT_SECONDS` 调整。
+
+审核和渲染都使用 `SANDBOX_REVIEW_NETWORK_POLICY`，默认 `inherit`，由 OpenSandbox Server 管理 Docker 网络和出站访问。使用 `bridge` 的 Server 可显式设置 `deny` 来限制沙箱出站。

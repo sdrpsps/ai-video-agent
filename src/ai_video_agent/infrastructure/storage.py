@@ -58,13 +58,20 @@ def save_project_state(state: VideoState) -> dict[str, object]:
         }
 
 
-def save_sandbox_review_report(paths: RunPaths, report: dict[str, object]) -> str:
-    target = paths.sandbox_review_report
+def _save_sandbox_report(target: Path, report: dict[str, object]) -> str:
     if target.is_symlink() or target.parent.is_symlink():
-        raise ValueError("审核报告必须保存在当前任务目录")
+        raise ValueError("沙箱报告必须保存在当前任务目录")
     content = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     _write_if_changed(target, content)
     return str(target)
+
+
+def save_sandbox_review_report(paths: RunPaths, report: dict[str, object]) -> str:
+    return _save_sandbox_report(paths.sandbox_review_report, report)
+
+
+def save_sandbox_render_report(paths: RunPaths, report: dict[str, object]) -> str:
+    return _save_sandbox_report(paths.sandbox_render_report, report)
 
 
 def save_design_artifact(paths: RunPaths, choice: DesignChoiceResponse) -> str:
